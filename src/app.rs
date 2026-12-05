@@ -88,7 +88,7 @@ impl State {
 
     /// 处理一次按键，返回要外层去做的事。
     ///
-    /// 帮助浮层打开时只响应 `?`、`Esc` 和 `L`，其余键一律忽略，包括 `q`。切到另一页时选中行回到第一行，行数归零，外层取到数据后再调 [`Self::set_rows`]。改明细时间段也回到第一行并要求刷新。没有 key 可吊销时 `x` 不返回动作。
+    /// 帮助浮层打开时只响应 `?`、`Esc` 和 `L`，其余键一律忽略，包括 `q`。切到另一页时选中行回到第一行，行数归零，外层取到数据后再调 [`Self::set_rows`]。改明细时间段也回到第一行并要求刷新。
     pub fn press(&mut self, key: Key) -> Option<Effect> {
         let action = lookup(self.page, key)?;
         if self.help
