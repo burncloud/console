@@ -150,9 +150,64 @@ pub const fn text(lang: Lang, msg: Msg) -> &'static str {
     }
 }
 
+/// 键位提示的文案键，供底栏和帮助浮层用。和 [`Msg`] 一样，每加一个键，[`hint_text`] 里中英文两边都必须写。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    Select,
+    Page,
+    Ends,
+    Window,
+    Refresh,
+    Help,
+    SignOut,
+    Tabs,
+    Language,
+    Close,
+}
+
+impl Hint {
+    /// 全部键，顺序与定义一致，供测试逐个检查。
+    pub const ALL: [Self; 10] = [
+        Self::Select,
+        Self::Page,
+        Self::Ends,
+        Self::Window,
+        Self::Refresh,
+        Self::Help,
+        Self::SignOut,
+        Self::Tabs,
+        Self::Language,
+        Self::Close,
+    ];
+}
+
+/// 取一条键位提示。刷新、帮助、退出登录与 [`text`] 里的同名文案一致。
+#[must_use]
+pub const fn hint_text(lang: Lang, hint: Hint) -> &'static str {
+    match (lang, hint) {
+        (Lang::Zh, Hint::Select) => "选择",
+        (Lang::En, Hint::Select) => "Select",
+        (Lang::Zh, Hint::Page) => "翻页",
+        (Lang::En, Hint::Page) => "Page",
+        (Lang::Zh, Hint::Ends) => "首行 / 末行",
+        (Lang::En, Hint::Ends) => "First / last",
+        (Lang::Zh, Hint::Window) => "改时间段",
+        (Lang::En, Hint::Window) => "Time range",
+        (_, Hint::Refresh) => text(lang, Msg::Refresh),
+        (_, Hint::Help) => text(lang, Msg::Help),
+        (_, Hint::SignOut) => text(lang, Msg::Quit),
+        (Lang::Zh, Hint::Tabs) => "切页",
+        (Lang::En, Hint::Tabs) => "Switch page",
+        (Lang::Zh, Hint::Language) => "切换语言",
+        (Lang::En, Hint::Language) => "Switch language",
+        (Lang::Zh, Hint::Close) => "关闭浮层",
+        (Lang::En, Hint::Close) => "Close",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{text, Lang, Msg};
+    use super::{hint_text, text, Hint, Lang, Msg};
 
     #[test]
     fn browser_tags_starting_with_zh_pick_chinese() {
@@ -189,5 +244,27 @@ mod tests {
                 assert!(en.is_ascii(), "{msg:?}");
             }
         }
+    }
+
+    #[test]
+    fn every_hint_has_text_in_both_languages() {
+        for (index, hint) in Hint::ALL.iter().enumerate() {
+            assert_eq!(*hint as usize, index);
+            let (zh, en) = (hint_text(Lang::Zh, *hint), hint_text(Lang::En, *hint));
+            assert!(
+                !zh.trim().is_empty() && zh != en && en.is_ascii(),
+                "{hint:?}"
+            );
+        }
+        assert_eq!(Hint::Close as usize + 1, Hint::ALL.len());
+        assert_eq!(
+            hint_text(Lang::Zh, Hint::SignOut),
+            text(Lang::Zh, Msg::Quit)
+        );
+        assert_eq!(
+            hint_text(Lang::En, Hint::Refresh),
+            text(Lang::En, Msg::Refresh)
+        );
+        assert_eq!(hint_text(Lang::En, Hint::Help), text(Lang::En, Msg::Help));
     }
 }

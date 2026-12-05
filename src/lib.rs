@@ -1,4 +1,6 @@
+pub mod app;
 pub mod i18n;
+pub mod keymap;
 pub mod money;
 pub mod time;
 
