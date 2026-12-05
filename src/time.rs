@@ -69,7 +69,9 @@ impl UsageWindow {
 
     /// 返回半开区间 `[since, until)`：`since` 是起始那天的本地零点，`until` 是明天的本地零点。
     ///
-    /// 区间起点早于 1970 年或终点超出 `u64` 时返回 `None`。
+    /// 区间两端共用传入的这一个固定偏移，每天按 86 400 秒算，不查时区表。本地时区在区间内切换夏令时时，起点或终点的本地零点可能差一小时，调用方要精确边界须自己换算。
+    ///
+    /// `now` 超出 `i64` 毫秒、起点早于 1970 年、或明天零点超出 `i64` 毫秒（约 2262 年）时返回 `None`。
     #[must_use]
     pub fn range(self, now: UnixMillis, offset: UtcOffset) -> Option<(UnixMillis, UnixMillis)> {
         let today = local_midnight(now, offset)?;
@@ -219,6 +221,19 @@ mod tests {
             UsageWindow::Today.range(UnixMillis(u64::MAX), offset(0)),
             None
         );
+    }
+
+    #[test]
+    fn usage_window_ends_at_the_last_midnight_that_fits_i64() {
+        let last = i64::MAX / super::MILLIS_PER_DAY * super::MILLIS_PER_DAY;
+        let at = |millis: i64| UnixMillis(u64::try_from(millis).unwrap_or(0));
+        let fits = at(last - super::MILLIS_PER_DAY);
+        assert_eq!(
+            UsageWindow::Today.range(fits, offset(0)),
+            Some((fits, at(last)))
+        );
+        assert_eq!(UsageWindow::Today.range(at(last), offset(0)), None);
+        assert_eq!(UsageWindow::Today.range(at(i64::MAX), offset(0)), None);
     }
 
     #[test]
