@@ -74,7 +74,7 @@ const LIST: [Binding; 4] = [
             (Key::Char('k'), Action::MoveUp),
             (Key::Char('j'), Action::MoveDown),
         ],
-        "k j",
+        "j k",
         Hint::Select,
     ),
     shown(
@@ -217,7 +217,7 @@ mod tests {
             "↑↓:Select PgUp/PgDn:Page r:Refresh ?:Help q:SignOut"
         );
         let common = "r:Refresh ?:Help q:SignOut 1-2:Tabs L:Language Esc:Close";
-        let list = "↑↓:Select k j:Select PgUp/PgDn:Page Home/End:Ends";
+        let list = "↑↓:Select j k:Select PgUp/PgDn:Page Home/End:Ends";
         assert_eq!(
             shown(&help_entries(Page::Balance)),
             format!("{list} d:Window {common}")
