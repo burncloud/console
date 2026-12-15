@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 mod access;
 mod assets;
 mod bridge;
+mod customer;
 mod identity_v2;
 mod session;
 mod test_database;
