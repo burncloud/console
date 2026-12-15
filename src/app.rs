@@ -5,14 +5,18 @@ use crate::time::UsageWindow;
 /// 登录之后的两个页面：余额与用量、API key。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    /// 余额与用量页。
     Balance,
+    /// API 密钥页。
     Keys,
 }
 
 /// 状态机要外层去做的事：取数、退出。状态机自己不碰网络。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
+    /// 获取当前页面的最新数据。
     Refresh,
+    /// 结束当前登录会话。
     SignOut,
 }
 
@@ -45,31 +49,37 @@ impl State {
         }
     }
 
+    /// 返回当前界面语言。
     #[must_use]
     pub const fn lang(&self) -> Lang {
         self.lang
     }
 
+    /// 返回当前页面。
     #[must_use]
     pub const fn page(&self) -> Page {
         self.page
     }
 
+    /// 返回帮助浮层是否已打开。
     #[must_use]
     pub const fn help_open(&self) -> bool {
         self.help
     }
 
+    /// 返回当前选择的用量统计时段。
     #[must_use]
     pub const fn window(&self) -> UsageWindow {
         self.window
     }
 
+    /// 返回当前列表的总行数。
     #[must_use]
     pub const fn rows(&self) -> usize {
         self.rows
     }
 
+    /// 返回从零开始的选中行索引。列表为空时也返回零。
     #[must_use]
     pub const fn selected(&self) -> usize {
         self.selected

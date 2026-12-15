@@ -4,31 +4,52 @@ use crate::i18n::Hint;
 /// 键盘上的一个键。大小写敏感：`L` 是 Shift 加 l，和 `l` 不同。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
+    /// 字符键，保留输入字符的大小写。
     Char(char),
+    /// 向上方向键。
     Up,
+    /// 向下方向键。
     Down,
+    /// 向上翻页键。
     PageUp,
+    /// 向下翻页键。
     PageDown,
+    /// `Home` 键。
     Home,
+    /// `End` 键。
     End,
+    /// `Esc` 键。
     Esc,
 }
 
 /// 一个键触发的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// 显示指定页面。
     ShowPage(Page),
+    /// 打开或关闭帮助浮层。
     ToggleHelp,
+    /// 关闭浮层。
     CloseOverlay,
+    /// 请求刷新当前页的数据。
     Refresh,
+    /// 请求退出登录。
     SignOut,
+    /// 在中文和英文之间切换。
     ToggleLanguage,
+    /// 选中上一行，最远到首行。
     MoveUp,
+    /// 选中下一行，最远到末行。
     MoveDown,
+    /// 将选中行向上移动一屏，最远到首行。
     PageUp,
+    /// 将选中行向下移动一屏，最远到末行。
     PageDown,
+    /// 选中首行。
     First,
+    /// 选中末行。
     Last,
+    /// 循环切换统计时段并请求刷新。
     ChangeWindow,
 }
 
@@ -37,9 +58,13 @@ pub enum Action {
 /// 底栏、帮助浮层和测试都读这些表，不再各写一份。`footer` 为假的键位只出现在帮助浮层里。
 #[derive(Debug, Clone, Copy)]
 pub struct Binding {
+    /// 同一提示下的按键及各自触发的操作。
     pub keys: &'static [(Key, Action)],
+    /// 显示给用户的按键名称。
     pub label: &'static str,
+    /// 是否也在底栏中显示这组按键。
     pub footer: bool,
+    /// 说明这组按键用途的文案键。
     pub hint: Hint,
 }
 
