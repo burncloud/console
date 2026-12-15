@@ -9,3 +9,7 @@ description = "BurnCloud 客户控制台（Ratzilla 网页版）。"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[[bin]]
+name = "burncloud-console-build"
+path = "web/build/src/main.rs"
