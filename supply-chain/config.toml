@@ -1,0 +1,1068 @@
+
+# cargo-vet config file
+
+[cargo-vet]
+version = "0.10"
+
+[imports.mozilla]
+url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
+
+[[exemptions.adler2]]
+version = "2.0.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. Mozilla covers the delta to 2.0.1. Review the base version."
+
+[[exemptions.allocator-api2]]
+version = "0.2.22"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.atoi]]
+version = "2.0.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.atomic-waker]]
+version = "1.1.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.autocfg]]
+version = "1.5.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.axum]]
+version = "0.8.9"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.axum-core]]
+version = "0.5.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.base64]]
+version = "0.22.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.beamterm-data]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.beamterm-renderer]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.bitflags]]
+version = "1.3.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratatui. No complete Mozilla audit. Review this version."
+
+[[exemptions.bitflags]]
+version = "2.13.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.bitvec]]
+version = "1.0.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.block-buffer]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.bumpalo]]
+version = "3.20.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.byteorder]]
+version = "1.5.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.bytes]]
+version = "1.12.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.cassowary]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratatui. No complete Mozilla audit. Review this version."
+
+[[exemptions.castaway]]
+version = "0.2.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.cc]]
+version = "1.13.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.cfg-if]]
+version = "1.0.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via js-sys. No complete Mozilla audit. Review this version."
+
+[[exemptions.chacha20]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.10.2. Review the base version."
+
+[[exemptions.cmov]]
+version = "0.5.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.compact_str]]
+version = "0.9.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.console_error_panic_hook]]
+version = "0.1.7"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.crc]]
+version = "3.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.crc-catalog]]
+version = "2.5.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.critical-section]]
+version = "1.2.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.crossbeam-queue]]
+version = "0.3.14"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.crossbeam-utils]]
+version = "0.8.23"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.crypto-common]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.ctutils]]
+version = "0.4.8"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.darling]]
+version = "0.20.11"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.darling_core]]
+version = "0.20.11"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.darling_macro]]
+version = "0.20.11"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.deranged]]
+version = "0.5.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.digest]]
+version = "0.11.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.displaydoc]]
+version = "0.2.7"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.dotenvy]]
+version = "0.15.7"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.either]]
+version = "1.19.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.equivalent]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.errno]]
+version = "0.3.15"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.etcetera]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.event-listener]]
+version = "5.4.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.find-msvc-tools]]
+version = "0.1.17"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.foldhash]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.2.0. Review the base version."
+
+[[exemptions.form_urlencoded]]
+version = "1.2.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.funty]]
+version = "2.0.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.futures-channel]]
+version = "0.3.34"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.futures-core]]
+version = "0.3.31"
+criteria = "safe-to-deploy"
+notes = "PR #8 via http-body-util. Mozilla covers the delta to 0.3.34. Review the base version."
+
+[[exemptions.futures-intrusive]]
+version = "0.5.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.futures-io]]
+version = "0.3.34"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.futures-sink]]
+version = "0.3.34"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.futures-task]]
+version = "0.3.31"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. Mozilla covers the delta to 0.3.34. Review the base version."
+
+[[exemptions.futures-util]]
+version = "0.3.31"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. Mozilla covers the delta to 0.3.34. Review the base version."
+
+[[exemptions.getrandom]]
+version = "0.2.15"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. Mozilla covers the delta to 0.2.17. Review the base version."
+
+[[exemptions.getrandom]]
+version = "0.4.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.4.3. Review the base version."
+
+[[exemptions.hashbrown]]
+version = "0.15.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.16.1. Review the base version."
+
+[[exemptions.hashbrown]]
+version = "0.17.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.hashlink]]
+version = "0.11.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.heck]]
+version = "0.5.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.hkdf]]
+version = "0.13.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.hmac]]
+version = "0.13.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.http]]
+version = "1.5.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.http-body]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.http-body-util]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.httparse]]
+version = "1.10.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.httpdate]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.hybrid-array]]
+version = "0.4.15"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.hyper]]
+version = "1.13.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.hyper-util]]
+version = "0.1.21"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_collections]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_locale_core]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_normalizer]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_normalizer_data]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_properties]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_properties_data]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.icu_provider]]
+version = "2.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.ident_case]]
+version = "1.0.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.idna]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 1.1.0. Review the base version."
+
+[[exemptions.idna_adapter]]
+version = "1.2.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.indexmap]]
+version = "2.14.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.indoc]]
+version = "2.0.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.instability]]
+version = "0.3.9"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.itertools]]
+version = "0.13.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.itertools]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.itoa]]
+version = "1.0.19"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.js-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.kasuari]]
+version = "0.4.11"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.libc]]
+version = "0.2.191"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.libredox]]
+version = "0.1.25"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.line-clipping]]
+version = "0.3.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.litemap]]
+version = "0.8.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.lock_api]]
+version = "0.4.14"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.log]]
+version = "0.4.35"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.lru]]
+version = "0.18.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.matchit]]
+version = "0.8.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.md-5]]
+version = "0.11.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.memchr]]
+version = "2.8.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.mime]]
+version = "0.3.18"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.miniz_oxide]]
+version = "0.8.9"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.mio]]
+version = "1.2.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.num-conv]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.num-traits]]
+version = "0.2.19"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.objc2-system-configuration]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.once_cell]]
+version = "1.21.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via rustls. No complete Mozilla audit. Review this version."
+
+[[exemptions.parking]]
+version = "2.2.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.parking_lot]]
+version = "0.12.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.parking_lot_core]]
+version = "0.9.12"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.percent-encoding]]
+version = "2.2.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. Mozilla covers the delta to 2.3.2. Review the base version."
+
+[[exemptions.pin-project-lite]]
+version = "0.2.19"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.potential_utf]]
+version = "0.1.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.proc-macro2]]
+version = "1.0.107"
+criteria = "safe-to-deploy"
+notes = "PR #8 via serde. No complete Mozilla audit. Review this version."
+
+[[exemptions.quote]]
+version = "1.0.40"
+criteria = "safe-to-deploy"
+notes = "PR #8 via serde. Mozilla covers the delta to 1.0.47. Review the base version."
+
+[[exemptions.r-efi]]
+version = "5.2.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 6.0.0. Review the base version."
+
+[[exemptions.radium]]
+version = "0.7.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.rand]]
+version = "0.10.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.rand_core]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.10.1. Review the base version."
+
+[[exemptions.ratatui]]
+version = "0.21.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.ratatui]]
+version = "0.30.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.ratatui-core]]
+version = "0.1.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.ratatui-widgets]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.ratzilla]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.redox_syscall]]
+version = "0.5.18"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.ring]]
+version = "0.17.11"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. Mozilla covers the delta to 0.17.14. Review the base version."
+
+[[exemptions.rustls]]
+version = "0.23.48"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.rustls-pki-types]]
+version = "1.16.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via rustls. No complete Mozilla audit. Review this version."
+
+[[exemptions.rustls-webpki]]
+version = "0.103.17"
+criteria = "safe-to-deploy"
+notes = "PR #8 via rustls. No complete Mozilla audit. Review this version."
+
+[[exemptions.rustversion]]
+version = "1.0.23"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.ryu]]
+version = "1.0.20"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.scopeguard]]
+version = "1.2.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.serde]]
+version = "1.0.230"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.serde_core]]
+version = "1.0.230"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.serde_derive]]
+version = "1.0.230"
+criteria = "safe-to-deploy"
+notes = "PR #8 via serde. No complete Mozilla audit. Review this version."
+
+[[exemptions.serde_json]]
+version = "1.0.149"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. Mozilla covers the delta to 1.0.157. Review the base version."
+
+[[exemptions.sha2]]
+version = "0.11.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.shlex]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. Mozilla covers the delta to 2.0.1. Review the base version."
+
+[[exemptions.signal-hook-registry]]
+version = "1.4.8"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.slab]]
+version = "0.4.12"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.smallvec]]
+version = "1.16.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.socket2]]
+version = "0.6.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.sqlx]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.sqlx-core]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.sqlx-macros]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.sqlx-macros-core]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.sqlx-postgres]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.stable_deref_trait]]
+version = "1.2.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.static_assertions]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.stringprep]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.strsim]]
+version = "0.10.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. Mozilla covers the delta to 0.11.1. Review the base version."
+
+[[exemptions.strum]]
+version = "0.28.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.strum_macros]]
+version = "0.28.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.subtle]]
+version = "2.6.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.syn]]
+version = "2.0.119"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.syn]]
+version = "3.0.10"
+criteria = "safe-to-deploy"
+notes = "PR #8 via serde. No complete Mozilla audit. Review this version."
+
+[[exemptions.synstructure]]
+version = "0.14.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.tap]]
+version = "1.0.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.thiserror]]
+version = "2.0.21"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.thiserror-impl]]
+version = "2.0.21"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.time]]
+version = "0.1.44"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. Mozilla covers the delta to 0.3.47. Review the base version."
+
+[[exemptions.tinystr]]
+version = "0.8.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.tinyvec]]
+version = "1.9.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 1.13.3. Review the base version."
+
+[[exemptions.tokio]]
+version = "1.54.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.tokio-macros]]
+version = "2.7.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.tokio-rustls]]
+version = "0.26.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.tokio-stream]]
+version = "0.1.19"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.tower]]
+version = "0.5.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. No complete Mozilla audit. Review this version."
+
+[[exemptions.tower-layer]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. Mozilla covers the delta to 0.3.3. Review the base version."
+
+[[exemptions.tower-service]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via axum. Mozilla covers the delta to 0.3.3. Review the base version."
+
+[[exemptions.tracing]]
+version = "0.1.44"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.tracing-attributes]]
+version = "0.1.31"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.tracing-core]]
+version = "0.1.34"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. Mozilla covers the delta to 0.1.36. Review the base version."
+
+[[exemptions.try-lock]]
+version = "0.2.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.typenum]]
+version = "1.20.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.unicode-bidi]]
+version = "0.3.18"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.unicode-ident]]
+version = "1.0.27"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.unicode-properties]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.unicode-truncate]]
+version = "2.0.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.untrusted]]
+version = "0.7.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. Mozilla covers the delta to 0.9.0. Review the base version."
+
+[[exemptions.url]]
+version = "2.5.9"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.want]]
+version = "0.3.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via hyper. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasi]]
+version = "0.11.1+wasi-snapshot-preview1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasm-bindgen]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasm-bindgen-futures]]
+version = "0.4.80"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasm-bindgen-macro]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasm-bindgen-macro-support]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.wasm-bindgen-shared]]
+version = "0.2.130"
+criteria = "safe-to-deploy"
+notes = "PR #8 via wasm-bindgen. No complete Mozilla audit. Review this version."
+
+[[exemptions.web-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "PR #8 direct dependency. No complete Mozilla audit. Review this version."
+
+[[exemptions.whoami]]
+version = "2.1.3"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows-link]]
+version = "0.2.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows-sys]]
+version = "0.52.0"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows-sys]]
+version = "0.61.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows-targets]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_aarch64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_aarch64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_i686_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_i686_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_i686_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_x86_64_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_x86_64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.windows_x86_64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.writeable]]
+version = "0.6.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.wyz]]
+version = "0.5.1"
+criteria = "safe-to-deploy"
+notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
+
+[[exemptions.yoke]]
+version = "0.8.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.yoke-derive]]
+version = "0.8.4"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zerofrom]]
+version = "0.1.8"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zerofrom-derive]]
+version = "0.1.8"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zeroize]]
+version = "1.9.2"
+criteria = "safe-to-deploy"
+notes = "PR #8 via rustls. No complete Mozilla audit. Review this version."
+
+[[exemptions.zerotrie]]
+version = "0.2.5"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zerovec]]
+version = "0.11.9"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zerovec-derive]]
+version = "0.11.7"
+criteria = "safe-to-deploy"
+notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.zmij]]
+version = "1.0.23"
+criteria = "safe-to-deploy"
+notes = "PR #8 via serde_json. No complete Mozilla audit. Review this version."
