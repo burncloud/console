@@ -2,6 +2,7 @@ use crate::{Actor, ApiError, ApiResult, State};
 use serde_json::{json, Value};
 
 pub mod approval;
+mod health;
 mod holds;
 mod query;
 mod reports;
@@ -248,16 +249,32 @@ pub async fn dispatch(
         return crate::access::set(state, body).await;
     }
     match method {
-        "GET" if path == "/holds" && query.is_empty() && body.is_empty() => {
-            holds::list(state).await
-        }
-        "GET" if path == "/holds/waiting" && body.is_empty() => holds::waiting(state, query).await,
+        "GET" if body.is_empty() => query::read(state, path, query).await,
         "POST" if path.starts_with("/reports/") && query.is_empty() => {
             reports::read(&state.db, path, body).await
         }
         "POST" if query.is_empty() => change(state, path, body).await,
         _ => Err(invalid()),
     }
+}
+
+#[cfg(test)]
+async fn isolated_pool() -> (sqlx::PgPool, crate::test_database::Database) {
+    let database = crate::test_database::acquire();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET search_path TO pg_temp")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&database.url)
+        .await
+        .unwrap();
+    (pool, database)
 }
 
 #[cfg(test)]
