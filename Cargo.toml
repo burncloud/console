@@ -1,15 +1,74 @@
 [package]
 name = "burncloud-console"
+default-run = "burncloud-console"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
 publish = false
-description = "BurnCloud 客户控制台（Ratzilla 网页版）。"
+description = "BurnCloud 客户控制台及运营入口。"
 
 [lints.rust]
 unsafe_code = "forbid"
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ratzilla = "=0.3.0"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+js-sys = "=0.3.107"
+web-sys = { version = "=0.3.107", features = [
+    "AbortController", "AbortSignal", "Clipboard", "ClipboardEvent", "DataTransfer", "Node", "Document", "DomRect", "Element",
+    "Event", "EventTarget", "Headers", "KeyboardEvent", "Location", "MouseEvent",
+    "Navigator", "Request", "RequestCache", "RequestCredentials", "RequestInit",
+    "RequestMode", "RequestRedirect", "Response", "Window",
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+kernel = { git = "https://github.com/burncloud/next", rev = "670925b754d38b533dfe91b9ad09efd833c050bd", version = "=0.11.0", optional = true }
+interfaces = { git = "https://github.com/burncloud/next", rev = "670925b754d38b533dfe91b9ad09efd833c050bd", version = "=0.11.0", optional = true }
+identity = { git = "https://github.com/burncloud/next", rev = "670925b754d38b533dfe91b9ad09efd833c050bd", version = "=0.11.0", optional = true }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "=0.22.1"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+ring = "=0.17.14"
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
+subtle = { version = "=2.6.1", default-features = false }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "net", "signal", "time", "sync", "macros", "io-util"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+
+ratatui = { version = "=0.21.0", default-features = false }
+unicode-width = "=0.1.14"
+
+[features]
+reports = ["dep:kernel", "dep:interfaces", "dep:identity"]
+
+[[bin]]
+name = "burncloud-reports"
+path = "src/bin/reports.rs"
+required-features = ["reports"]
+
 [[bin]]
 name = "burncloud-console-build"
 path = "web/build/src/main.rs"
+
+[[bin]]
+name = "burncloud-tui"
+path = "terminal/src/main.rs"
+
+[[example]]
+name = "console-client-check"
+path = "web/core/examples/console-client-check.rs"
+
+[[example]]
+name = "console-operations-check"
+path = "web/core/examples/console-operations-check.rs"
