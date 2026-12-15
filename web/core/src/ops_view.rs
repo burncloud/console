@@ -448,7 +448,7 @@ impl Panel {
                 self.topic.title(),
                 u64::from(self.page) + 1
             ));
-            add("1 概览  2 用户");
+            add("1 概览  2 用户  3 渠道模型  4 价格  7 待结算  8 健康");
             add("上下滚动  PgUp/PgDn 翻页  R 刷新  Esc 退出");
             if !self.status.is_empty() {
                 add(self.status);

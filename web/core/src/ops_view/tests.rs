@@ -64,6 +64,14 @@ fn stats() -> Value {
        "revenue":[{"account":"alice","model":null,"channel":null,"charges":1,"charged":"9999999999999999","metered":0,"uncached":null,"cached":null,"output":null}]})
 }
 
+fn open() -> Panel {
+    let mut p = opened();
+    let result = report(&mut p, "", "stats?days=1&page=0", &stats());
+    assert!(result.contains("3/4") && result.contains("9999999.999999999"));
+    assert!(result.contains("输入 未知"));
+    p
+}
+
 #[test]
 fn strict_login_and_no_cookie_restoration_or_replay() {
     let mut p = Panel::new();
@@ -175,4 +183,74 @@ fn stale_duplicate_wrong_and_lost_responses_never_repopulate_rows() {
     let op = read(&mut p, "stats?days=1&page=0");
     p.receive(op.id, Some((401, "sensitive-error-body")));
     assert!(!screen(&p).contains("sensitive") && p.csrf.is_empty());
+}
+
+#[test]
+fn pricing_fallback_catalog_and_paged_navigation() {
+    let mut p = open();
+    let listing = json!({"channel":"local","model":"tiny","status":"listed","priced":true,"updated_at":1,"max_output_tokens":1024});
+    let result = report(
+        &mut p,
+        "3",
+        "catalog?page=0",
+        &json!({"catalog":vec![listing.clone();50],"more":true}),
+    );
+    assert!(result.contains("上架") && result.contains("1024"));
+    let result = report(
+        &mut p,
+        "PageDown",
+        "catalog?page=1",
+        &json!({"catalog":[],"more":false}),
+    );
+    assert!(result.contains("暂无记录"));
+    p.key("PageDown");
+    assert!(p.take().is_none());
+    report(
+        &mut p,
+        "PageUp",
+        "catalog?page=0",
+        &json!({"catalog":[listing],"more":false}),
+    );
+    let rate = json!({"id":"p","model":"tiny","channel":"local","price_in":"2","cached":"0","price_out":"3","pending":false,"currency":"USD","effective_at":5});
+    let result = report(
+        &mut p,
+        "ArrowRight",
+        "prices?page=0",
+        &json!({"prices":[rate],"more":false}),
+    );
+    assert!(result.contains("0.000000002（沿用输入价）"));
+    let first = screen(&p);
+    p.key("ArrowDown");
+    assert_ne!(screen(&p), first);
+    p.key("ArrowUp");
+    assert_eq!(screen(&p), first);
+    for w in [0, 1, 7, 30, 77] {
+        let lines = p.lines(w, 10);
+        assert!(lines.len() <= 10);
+        assert!(lines.iter().all(|s| s
+            .chars()
+            .map(|c| if c.is_ascii() { 1 } else { 2 })
+            .sum::<u16>()
+            <= w));
+    }
+}
+
+#[test]
+fn malformed_replies_cannot_inject_markup_or_credentials() {
+    let mut p = open();
+    for model in ["a\nlogout", "a\u{1b}[2J", &"T".repeat(43)] {
+        let mut data = stats();
+        data["traffic"][0]["model"] = json!(model);
+        assert!(report(&mut p, "1", "stats?days=1&page=0", &data).contains(BAD_REPLY));
+    }
+    let mut data = stats();
+    data["traffic"][0]["model"] = json!("<script>");
+    let output = report(&mut p, "1", "stats?days=1&page=0", &data);
+    assert!(output.contains("[已隐藏]") && !output.contains("<script>"));
+    data["until"] = json!(100);
+    assert!(report(&mut p, "1", "stats?days=1&page=0", &data).contains(BAD_REPLY));
+    p.key("8");
+    let op = read(&mut p, "health");
+    p.receive(op.id, Some((200, &"x".repeat(1_048_577))));
+    assert!(screen(&p).contains(BAD_REPLY));
 }

@@ -12,6 +12,10 @@ pub(super) enum Topic {
     #[default]
     Stats,
     Users,
+    Catalog,
+    Prices,
+    Waiting,
+    Health,
 }
 
 macro_rules! report {
@@ -42,16 +46,29 @@ impl Topic {
         match self {
             Self::Stats => "近 24 小时",
             Self::Users => "用户",
+            Self::Catalog => "渠道与模型",
+            Self::Prices => "每百万令牌价格",
+            Self::Waiting => "待结算",
+            Self::Health => "依赖健康",
         }
     }
 
     pub fn select(self, key: &str) -> Option<Self> {
-        let choices = [Self::Stats, Self::Users];
+        let choices = [
+            Self::Stats,
+            Self::Users,
+            Self::Catalog,
+            Self::Prices,
+            Self::Waiting,
+            Self::Health,
+        ];
         let pos = self as usize;
         let target = match key {
             "Tab" | "ArrowRight" => (pos + 1) % choices.len(),
             "ArrowLeft" => (pos + choices.len() - 1) % choices.len(),
-            _ if key.len() == 1 => key.parse::<usize>().ok()?.checked_sub(1)?,
+            "7" => return Some(Self::Waiting),
+            "8" => return Some(Self::Health),
+            "1" | "2" | "3" | "4" => key.parse::<usize>().ok()?.checked_sub(1)?,
             _ => return None,
         };
         choices.get(target).copied()
@@ -61,6 +78,10 @@ impl Topic {
         let resource = match self {
             Self::Stats => return format!("/ops/v1/stats?days=1&page={page}"),
             Self::Users => "accounts",
+            Self::Catalog => "catalog",
+            Self::Prices => "prices",
+            Self::Waiting => "holds/waiting",
+            Self::Health => return "/ops/v1/health".into(),
         };
         format!("/ops/v1/{resource}?page={page}")
     }
@@ -69,6 +90,52 @@ impl Topic {
         match self {
             Self::Stats => stats(raw),
             Self::Users => report!(raw, accounts, User, user),
+            Self::Catalog => report!(raw, catalog, Listing, listing),
+            Self::Prices => report!(raw, prices, Rate, rate),
+            Self::Waiting => report!(raw, waiting, Waiting, waiting),
+            Self::Health => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Health {
+                    wallet: bool,
+                    identity: bool,
+                    relay: bool,
+                    dependencies: Option<
+                        std::collections::BTreeMap<
+                            String,
+                            std::collections::BTreeMap<String, bool>,
+                        >,
+                    >,
+                }
+                let r: Health = serde_json::from_str(raw).ok()?;
+                let flag = |ok| if ok { "正常" } else { "异常" };
+                let mut rows = vec![format!(
+                    "钱包 {}   身份 {}   转发 {}",
+                    flag(r.wallet),
+                    flag(r.identity),
+                    flag(r.relay)
+                )];
+                if let Some(services) = r.dependencies {
+                    for (name, key, title) in [
+                        ("wallet", "database", "钱包"),
+                        ("identity", "database", "身份"),
+                        ("ledger", "database", "账本"),
+                        ("catalog", "database", "目录"),
+                        ("relay", "price_reviews", "网关"),
+                    ] {
+                        let dep = services.get(name)?;
+                        rows.push(format!(
+                            "{title}  存活{}  依赖{}",
+                            flag(*dep.get("alive")?),
+                            flag(*dep.get(key)?)
+                        ));
+                    }
+                }
+                Some(Page {
+                    rows,
+                    ..Page::default()
+                })
+            }
         }
     }
 }
@@ -286,5 +353,109 @@ fn user(v: &User, rows: &mut Vec<String>) -> Option<()> {
         (None, None, None, true) => rows.push("  账户开通中".into()),
         _ => return None,
     }
+    Some(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Listing {
+    channel: String,
+    model: String,
+    status: String,
+    max_output_tokens: u64,
+    #[serde(rename = "updated_at")]
+    _updated: u64,
+    priced: bool,
+}
+
+fn listing(v: &Listing, rows: &mut Vec<String>) -> Option<()> {
+    let status = match v.status.as_str() {
+        "listed" => "上架",
+        "delisted" => "下架",
+        _ => return None,
+    };
+    if v.max_output_tokens == 0 {
+        return None;
+    }
+    let price = if v.priced {
+        "已定价"
+    } else {
+        "无有效价"
+    };
+    rows.push(format!(
+        "{status}  {price}  {}  {}  输出上限 {}",
+        label(&v.channel)?,
+        label(&v.model)?,
+        v.max_output_tokens
+    ));
+    Some(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rate {
+    id: String,
+    channel: String,
+    model: String,
+    currency: String,
+    price_in: String,
+    cached: String,
+    price_out: String,
+    effective_at: u64,
+    pending: bool,
+}
+
+fn rate(v: &Rate, rows: &mut Vec<String>) -> Option<()> {
+    if !matches!(v.currency.as_str(), "USD" | "CNY") || v.id.is_empty() {
+        return None;
+    }
+    let title = if v.pending { "候选" } else { "现行" };
+    rows.push(format!(
+        "{title}  {}  {}  生效时间 {} ms",
+        label(&v.channel)?,
+        label(&v.model)?,
+        v.effective_at
+    ));
+    rows.push(format!(
+        "  {}  输入 {}  缓存 {}  输出 {}",
+        v.currency,
+        money(&v.price_in)?,
+        if number(&v.cached)? == 0 {
+            format!("{}（沿用输入价）", money(&v.price_in)?)
+        } else {
+            money(&v.cached)?
+        },
+        money(&v.price_out)?
+    ));
+    Some(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Waiting {
+    owner: Option<String>,
+    account: String,
+    request_id: String,
+    created_at: u64,
+    held_nanos: String,
+    confirmed_nanos: String,
+}
+
+fn waiting(v: &Waiting, rows: &mut Vec<String>) -> Option<()> {
+    let owner = match &v.owner {
+        Some(name) => label(name)?,
+        None => "未分派",
+    };
+    rows.push(format!(
+        "{}  请求 {}  {} ms",
+        label(&v.account)?,
+        label(&v.request_id)?,
+        v.created_at
+    ));
+    rows.push(format!(
+        "  USD  冻结 {}  已确认 {}  责任人 {owner}",
+        money(&v.held_nanos)?,
+        money(&v.confirmed_nanos)?
+    ));
     Some(())
 }
