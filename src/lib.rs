@@ -14,6 +14,9 @@ pub mod keymap;
 pub mod money;
 /// 按固定的 UTC 偏移计算用量区间并显示明细时间。
 pub mod time;
+#[cfg(target_arch = "wasm32")]
+#[path = "../web/src/lib.rs"]
+mod web;
 
 /// 返回两数之和。结果超出 `u64` 范围时返回 `None`。
 #[must_use]
