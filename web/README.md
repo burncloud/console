@@ -4,7 +4,7 @@
 
 ## 构建
 
-在本仓库根目录执行以下命令。工具链为 Rust 1.100.0、wasm32-unknown-unknown 标准库和 wasm-bindgen CLI 0.2.130。构建还需要 Cargo.lock 指定的全部 crate 源码。离线运行须事先备齐这些包。后端的离线源码集不包含 Ratzilla 的全部依赖。
+在本仓库根目录执行以下命令。工具链为 Rust 1.100.0、wasm32-unknown-unknown 标准库和 wasm-bindgen CLI 0.2.130。浏览器与原生目标共用仓库根目录的 `Cargo.lock`。独立仓库首次离线构建前，须先联网执行 `cargo fetch --locked`，或准备包含 Git 依赖的离线源。
 
 ```bash
 cargo test --locked --lib client::
@@ -14,7 +14,7 @@ cargo check --locked --lib --target wasm32-unknown-unknown
 cargo run --locked --bin burncloud-console-build -- --console .
 ```
 
-构建器运行 Cargo 和 wasm-bindgen，生成 web/dist 下的五个本地文件。只有模块构建和绑定均成功后才会发布该目录。若目标目录已存在，请先将旧版本移出。在完整交付包的根目录执行 `./console web` 启动。启动后使用终端打印的客户 HTTPS 地址及证书。客户入口为 /console/，运营入口为另一独立 HTTPS 主机上的 /ops/。两者均不能通过 file 协议打开。请只用本地临时账号，按 Ctrl+C 停止。测试中的数据库、证书和口令均为临时数据。
+构建器运行 Cargo 和 wasm-bindgen，生成 web/dist 下的五个本地文件。只有模块构建和绑定均成功后才会发布该目录。若目标目录已存在，请先将旧版本移出。在配套交付包根目录执行 `./console web` 可使用原有预编译服务加载上述资源。若同时需要构建服务与网页，请在生成 `web/dist` 之前改用 `./burncloud console-web`。此命令要求选定的 Rust 工具链已安装 WASM 标准库，且 PATH 中的 wasm-bindgen 版本匹配。启动后使用终端打印的客户 HTTPS 地址及证书。客户入口为 /console/，运营入口为另一独立 HTTPS 主机上的 /ops/。两者均不能通过 file 协议打开。请只用本地临时账号，按 Ctrl+C 停止。测试中的数据库、证书和口令均为临时数据。
 
 ## 桌面操作
 
@@ -62,17 +62,22 @@ web/core 的 operations 模块仅在非 WASM 目标编译。客户浏览器只�
 - 授权和审批只接受当前会话最近读取的目录或审批页。发出写请求后即废弃对应快照，包括断连和超时。授权成功后可继续使用返回的新版本。切换运营域或会话须重新读取并核对内容。
 - 独立 HTTPS 测试复用正式运营控制器，检查八项查询、充值确认与驳回、账户余额和隐藏页面触发的注销。测试不运行浏览器。
 
-在交付包根目录，从源码构建并运行额外的独立检查。示例只接收父进程创建的本地私有管道，不得在交互终端或带日志的命令中传入任何口令。
+在配套交付包根目录，从源码构建并运行额外的独立检查。以下命令使用交付包的共享离线源和预编译服务。示例只接收父进程创建的本地私有管道，不得在交互终端或带日志的命令中传入任何口令。
 
 ```bash
+python3 -B bin/offline.py
+export CARGO_HOME="$PWD/.local/cargo"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 cargo build --offline --locked --manifest-path src/console/Cargo.toml --example console-operations-check
-python3 bin/fleet-customer.py "${CARGO_TARGET_DIR:-src/console/target}/debug/examples/console-operations-check"
+python3 bin/fleet-customer.py "$CARGO_TARGET_DIR/debug/examples/console-operations-check"
 ```
 
 该检查启动临时数据库和独立运营账号，核对模型售价、三类偏好写后回读、禁用密钥、角色切换、旧会话拒绝、只读报表、双人复核和重复审批。模拟的是两个账号，不能验证真实人员职责分离。
 
-若交付包中已有本地服务二进制文件，可在同一目录验证异常单。该检查在临时数据库中分别中断自动释放与超额结算，再模拟审批结果丢失。原生控制器通过两个测试账号提交、复核、按单恢复，最后核对冻结余额、计量与总账。此命令需要本机 PostgreSQL、OpenSSL 和 Python。
+若交付包中已有本地服务二进制文件，可在同一目录验证异常单。该检查在临时数据库中分别中断自动释放与超额结算，再模拟审批结果丢失。原生控制器通过两个测试账号提交、复核、按单恢复，最后核对冻结余额、计量与总账。此命令需要 PostgreSQL、OpenSSL 和 Python。下方示例优先使用交付包内的 PostgreSQL。
 
 ```bash
-DRIVER="${CARGO_TARGET_DIR:-src/console/target}/debug/examples/console-operations-check" CARGO_TARGET_DIR="$PWD/runtime" bash bin/postgres python3 bin/phase3_console.py
+export PATH="$PWD/runtime/pg/root/usr/lib/postgresql/17/bin:$PATH"
+DRIVER="${CARGO_TARGET_DIR:-$PWD/target}/debug/examples/console-operations-check" \
+  CARGO_TARGET_DIR="$PWD/runtime" bash bin/postgres python3 bin/phase3_console.py
 ```

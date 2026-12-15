@@ -4,9 +4,17 @@
 
 ## 配合完整交付包使用
 
-在交付包根目录执行 `./console test` 运行预编译的双数据库验收，或用 `./burncloud console-test` 从源码构建再验收。两条命令都只使用临时账户、回环测试上游和独立 PostgreSQL。完整接口定义见交付包的 `docs/console-api.json`。
+以下命令在配套交付包根目录执行。源码构建需要与本仓库锁文件匹配的离线归档和固定版本的 Next。旧交付包中的独立终端和网页清单已合并，不能只替换其中的 Console 目录。完整接口定义见交付包的 `docs/console-api.json`。
 
-`./console start` 在前台启动。客户前缀为 `/console/v1`，运营前缀为 `/ops/v1`。两者的主机名、端口、Cookie 名称和角色不同。监听地址、临时证书和运营口令文件路径由启动器输出。不要将密码或服务凭证写进参数或日志。正常退出会删除临时数据库。
+| 用途 | 从源码构建后运行 | 使用预编译程序 |
+|---|---|---|
+| 客户与运营 API、权限、客户驱动验收 | `./burncloud console-api-test` | `./console test` |
+| 上述验收加异常单恢复 | `./burncloud console-test` | `./console test && ./console holds` |
+| 前台启动本地 HTTPS 服务 | `./burncloud console` | `./console start` |
+| 交互终端与自动验收 | `./burncloud tui`、`./burncloud tui-test` | `./console tui`、`./console tui-test` |
+| 浏览器演示 | `./burncloud console-web` 构建并启动 | `./console web` 加载已有的网页资源 |
+
+启动器只使用临时账户、回环测试上游和独立 PostgreSQL。客户前缀为 `/console/v1`，运营前缀为 `/ops/v1`。两者的主机名、端口、Cookie 名称和角色不同。启动器会打印监听地址、临时证书路径、运营口令文件路径及终端连接命令。不要将密码或服务凭证写进参数或日志。正常退出会删除临时数据库。
 
 默认启动器为 admin 和 ops.finance 生成不同的本地测试口令。资金操作须通过 /approvals/request 申请，再由另一名有权限的用户确认或驳回。结果为 uncertain 时，先核对原记录，再通过 /approvals/recover 按原编号恢复。旧直接写入口仅供独立的单管理员回归测试使用。
 
@@ -29,12 +37,12 @@
 ```bash
 cargo test --locked --workspace --all-targets --all-features
 cargo test --locked --workspace --all-features --doc
-cargo build --locked --all-features --bins
+cargo build --locked --all-features --bins --examples
 ```
 
 数据库测试会创建表或测试 schema。不得连接生产库。Unix 环境默认使用本地 PostgreSQL 工具 initdb 和 pg_ctl。请使用普通用户运行测试。测试只在回环地址的临时端口监听，使用随机口令并在用完后停止和清理。也可通过 DATABASE_URL 指定独立测试库。其他平台须指定独立测试库。
 
-报表程序使用 reports 功能。终端程序为 burncloud-tui。浏览器构建与验收步骤见 [web/README.md](web/README.md)。完整交付包中的启动脚本、接口文档和跨服务验收工具需要单独提供。
+报表程序 `burncloud-reports` 需要 `reports` 功能。终端程序 `burncloud-tui` 依赖 Unix 信号与 `stty`，需要交互式终端。浏览器构建与验收步骤见 [web/README.md](web/README.md)。完整交付包中的启动脚本、接口文档和跨服务验收工具需要单独提供。
 
 ## 可选的 v2 客户接口
 
