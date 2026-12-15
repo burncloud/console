@@ -12,6 +12,9 @@ pub mod i18n;
 pub mod keymap;
 /// 将纳单位金额转换为显示文本。
 pub mod money;
+/// 通过本机 HTTPS 读取类型化报表，并在发起调用时核实账户及当前权限。
+#[cfg(all(feature = "reports", not(target_arch = "wasm32")))]
+pub mod sdk;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "../terminal/src/lib.rs"]
 pub mod terminal;
