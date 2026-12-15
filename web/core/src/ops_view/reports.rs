@@ -1,10 +1,13 @@
 //! Typed operator report projections. Never render raw JSON, hold tokens or free-form references.
+use super::review::{independent, valid_char, Approval, Movement, Proposal};
 use serde::Deserialize;
 
 #[derive(Default)]
 pub(super) struct Page {
     pub rows: Vec<String>,
     pub more: bool,
+    pub proposals: Vec<Option<Proposal>>,
+    pub approvals: Vec<Option<Approval>>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -14,6 +17,8 @@ pub(super) enum Topic {
     Users,
     Catalog,
     Prices,
+    Holds,
+    Orders,
     Waiting,
     Health,
 }
@@ -48,6 +53,8 @@ impl Topic {
             Self::Users => "用户",
             Self::Catalog => "渠道与模型",
             Self::Prices => "每百万令牌价格",
+            Self::Holds => "异常单",
+            Self::Orders => "审批单",
             Self::Waiting => "待结算",
             Self::Health => "依赖健康",
         }
@@ -59,6 +66,8 @@ impl Topic {
             Self::Users,
             Self::Catalog,
             Self::Prices,
+            Self::Holds,
+            Self::Orders,
             Self::Waiting,
             Self::Health,
         ];
@@ -66,9 +75,7 @@ impl Topic {
         let target = match key {
             "Tab" | "ArrowRight" => (pos + 1) % choices.len(),
             "ArrowLeft" => (pos + choices.len() - 1) % choices.len(),
-            "7" => return Some(Self::Waiting),
-            "8" => return Some(Self::Health),
-            "1" | "2" | "3" | "4" => key.parse::<usize>().ok()?.checked_sub(1)?,
+            _ if key.len() == 1 => key.parse::<usize>().ok()?.checked_sub(1)?,
             _ => return None,
         };
         choices.get(target).copied()
@@ -80,6 +87,8 @@ impl Topic {
             Self::Users => "accounts",
             Self::Catalog => "catalog",
             Self::Prices => "prices",
+            Self::Holds => return "/ops/v1/holds".into(),
+            Self::Orders => "approvals",
             Self::Waiting => "holds/waiting",
             Self::Health => return "/ops/v1/health".into(),
         };
@@ -93,6 +102,8 @@ impl Topic {
             Self::Catalog => report!(raw, catalog, Listing, listing),
             Self::Prices => report!(raw, prices, Rate, rate),
             Self::Waiting => report!(raw, waiting, Waiting, waiting),
+            Self::Orders => orders(raw),
+            Self::Holds => holds(raw),
             Self::Health => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -305,6 +316,7 @@ fn stats(raw: &str) -> Option<Page> {
     Some(Page {
         rows,
         more: data.more,
+        ..Page::default()
     })
 }
 
@@ -458,4 +470,271 @@ fn waiting(v: &Waiting, rows: &mut Vec<String>) -> Option<()> {
         money(&v.confirmed_nanos)?
     ));
     Some(())
+}
+
+fn holds(raw: &str) -> Option<Page> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Incident {
+        owner: Option<String>,
+        kind: String,
+        account: String,
+        hold_id: String,
+        request_id: String,
+        created_at: u64,
+        held_nanos: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        confirmed_nanos: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Holds {
+        holds: Vec<Incident>,
+    }
+    let data: Holds = serde_json::from_str(raw).ok()?;
+    let mut page = Page::default();
+    let mut seen = std::collections::HashSet::new();
+    for h in data.holds {
+        let (kind, confirmed) = match (h.kind.as_str(), &h.confirmed_nanos) {
+            ("settle_unfinished", Some(n)) => ("结算中断", money(n)?),
+            ("release_unfinished", None) => ("释放中断", "-".into()),
+            ("usage_unreadable", None) => ("用量缺失", "未知".into()),
+            _ => return None,
+        };
+        if h.hold_id.is_empty() || !seen.insert((h.account.clone(), h.request_id.clone())) {
+            return None;
+        }
+
+        let owner = match &h.owner {
+            Some(name) => label(name)?,
+            None => "未分派",
+        };
+        let held = money(&h.held_nanos)?;
+        let valid = linked(&h.request_id, &h.hold_id);
+        let request = if valid { &h.request_id } else { "[已隐藏]" };
+        page.rows.push(format!(
+            "{kind}  {}  请求 {request}  {} ms",
+            label(&h.account)?,
+            h.created_at
+        ));
+        page.rows.push(format!(
+            "  USD  冻结 {held}  已确认 {confirmed}  责任人 {owner}"
+        ));
+        let eligible = h.kind != "usage_unreadable"
+            && valid
+            && super::hex_id(&h.account, "u_")
+            && i64::try_from(h.created_at).is_ok()
+            && h.held_nanos.parse::<i64>().is_ok()
+            && h.confirmed_nanos
+                .as_ref()
+                .is_none_or(|s| s.parse::<i64>().is_ok());
+        page.proposals.push(eligible.then_some(Proposal {
+            account: h.account,
+            request: h.request_id,
+            hold: h.hold_id,
+            held,
+            amount: h.confirmed_nanos,
+            confirmed,
+            created_at: h.created_at,
+        }));
+    }
+    Some(page)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", deny_unknown_fields)]
+enum Request {
+    #[serde(rename = "credits")]
+    Credit {
+        account: String,
+        amount: String,
+        credit_id: String,
+    },
+    #[serde(rename = "holds/settle")]
+    Settle(Decision<String>),
+    #[serde(rename = "holds/release")]
+    Release(Decision<()>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision<T> {
+    account: String,
+    kind: String,
+    reference: String,
+    request_id: String,
+    hold_id: String,
+    amount_nanos: T,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Order {
+    id: String,
+    requester: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    reviewer: Option<String>,
+    status: String,
+    created_at: u64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    reviewed_at: Option<u64>,
+    request: Request,
+}
+
+fn order(v: &Order, rows: &mut Vec<String>) -> Option<()> {
+    let actor = |s: &str| s == "ops_admin" || super::named(s);
+    let state = match v.status.as_str() {
+        "pending" => "待审批",
+        "applied" => "已执行",
+        "rejected" => "已驳回",
+        "uncertain" => "待核对",
+        "failed" => "失败",
+        _ => return None,
+    };
+    if !actor(&v.requester)
+        || v.id.starts_with('0')
+        || number(&v.id)? > i64::MAX.unsigned_abs().into()
+    {
+        return None;
+    }
+    match (&v.reviewer, v.reviewed_at) {
+        (None, None) if v.status == "pending" => {}
+        (Some(id), Some(_)) if v.status != "pending" && actor(id) && *id != v.requester => {}
+        _ => return None,
+    }
+    let detail = match &v.request {
+        Request::Credit {
+            account, amount, ..
+        } => {
+            let (a, b) = amount.split_once('.').unwrap_or((amount, ""));
+            if a.len() > 10
+                || b.len() > 9
+                || amount.ends_with('.')
+                || !(1..=i64::MAX.unsigned_abs().into()).contains(&number(&format!("{a}{b:0<9}"))?)
+                || a.is_empty()
+            {
+                return None;
+            }
+            format!("入账 {} USD {amount}", label(account)?)
+        }
+        Request::Settle(d)
+            if d.kind == "settle_unfinished"
+                || d.kind == "usage_unreadable" && number(&d.amount_nanos)? > 0 =>
+        {
+            format!(
+                "结算 {} USD {}",
+                label(&d.account)?,
+                money(&d.amount_nanos)?
+            )
+        }
+        Request::Release(d)
+            if matches!(d.kind.as_str(), "usage_unreadable" | "release_unfinished") =>
+        {
+            format!("释放 {}", label(&d.account)?)
+        }
+        Request::Settle(_) | Request::Release(_) => return None,
+    };
+    rows.push(format!("#{}  {state}  {detail}  {} ms", v.id, v.created_at));
+    Some(())
+}
+
+fn linked(request: &str, hold: &str) -> bool {
+    (1..=64).contains(&request.len())
+        && request.bytes().all(valid_char)
+        && !request.to_ascii_lowercase().starts_with("sk-")
+        && request != hold
+        && (1..=512).contains(&hold.len())
+        && hold.trim() == hold
+        && !hold.chars().any(char::is_control)
+}
+
+fn reviewable(order: Order) -> Option<Approval> {
+    if !matches!(order.status.as_str(), "pending" | "uncertain")
+        || i64::try_from(order.created_at).is_err()
+        || order
+            .reviewed_at
+            .is_some_and(|ms| i64::try_from(ms).is_err() || ms < order.created_at)
+    {
+        return None;
+    }
+    let (account, reference, movement) = match order.request {
+        Request::Credit {
+            account,
+            amount,
+            credit_id,
+        } => (account, credit_id, Movement::Credit(amount)),
+        Request::Settle(d)
+            if d.kind == "settle_unfinished"
+                && linked(&d.request_id, &d.hold_id)
+                && independent(&d.reference, &d.request_id, &d.hold_id)
+                && number(&d.amount_nanos)? <= u128::from(i64::MAX.unsigned_abs()) =>
+        {
+            (
+                d.account,
+                d.reference,
+                Movement::Settle {
+                    request: d.request_id,
+                    amount: money(&d.amount_nanos)?,
+                },
+            )
+        }
+        Request::Release(d)
+            if d.kind == "release_unfinished"
+                && linked(&d.request_id, &d.hold_id)
+                && independent(&d.reference, &d.request_id, &d.hold_id) =>
+        {
+            (
+                d.account,
+                d.reference,
+                Movement::Release {
+                    request: d.request_id,
+                },
+            )
+        }
+        Request::Release(_) | Request::Settle(_) => return None,
+    };
+    if !super::hex_id(&account, "u_")
+        || !(1..=96).contains(&reference.len())
+        || !reference.bytes().all(valid_char)
+    {
+        return None;
+    }
+    Some(Approval {
+        id: order.id,
+        requester: order.requester,
+        reviewer: order.reviewer,
+        account,
+        reference,
+        movement,
+        created_at: order.created_at,
+    })
+}
+
+fn orders(raw: &str) -> Option<Page> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Orders {
+        approvals: Vec<Order>,
+        more: bool,
+    }
+    let result: Orders = serde_json::from_str(raw).ok()?;
+    if result.approvals.len() > 50 || result.more && result.approvals.len() != 50 {
+        return None;
+    }
+    let mut rows = Vec::new();
+    let mut previous = u128::MAX;
+    for item in &result.approvals {
+        let id = number(&item.id)?;
+        if id >= previous {
+            return None;
+        }
+        order(item, &mut rows)?;
+        previous = id;
+    }
+    Some(Page {
+        rows,
+        more: result.more,
+        proposals: Vec::new(),
+        approvals: result.approvals.into_iter().map(reviewable).collect(),
+    })
 }

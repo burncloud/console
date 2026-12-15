@@ -1,11 +1,15 @@
-//! Read-only reports on the isolated operator site. Never restore browser cookies on startup.
+//! Reports and dual review of financial orders for the isolated operator site. Never restore browser cookies on startup.
 //! The browser enforces same-origin fetches, timeouts, idle lock and visibility notifications.
 mod reports;
+mod review;
+use review::{Decision, Review};
+
 use reports::{Page, Topic};
 use serde::Deserialize;
 use serde_json::json;
 
 const SESSION: &str = "/ops/v1/session";
+const CHECK_ORDER: &str = "审批结果未确认，按 6 核对原单，勿重复提交";
 const BAD_REPLY: &str = "响应不匹配，已丢弃";
 const UNCERTAIN: &str = "已锁定，服务端会话未确认关闭";
 
@@ -13,13 +17,13 @@ const UNCERTAIN: &str = "已锁定，服务端会话未确认关闭";
 pub struct Call {
     /// Match completion to this exact request.
     pub id: u64,
-    /// Writes only change the session.
+    /// Writes only change the session or request or decide a financial order.
     pub method: &'static str,
     /// Relative operator API path.
     pub path: String,
     /// Value for X-Console-CSRF, including authenticated reads.
     pub csrf: String,
-    /// JSON session payload.
+    /// JSON payload. A review sends only the approval ID.
     pub body: Option<String>,
 }
 
@@ -89,7 +93,8 @@ enum Pending {
     Login(String),
     CancelLogin(String),
     Read,
-    Logout,
+    Logout(bool),
+    Decide(review::Sent),
 }
 
 /// Single flight state machine. Only one validated page is retained.
@@ -102,6 +107,9 @@ pub struct Panel {
     password: String,
     editing_password: bool,
     csrf: String,
+    actor: String,
+    review: Option<Review>,
+    submitted: Option<String>,
     topic: Topic,
     page: u32,
     scroll: usize,
@@ -156,17 +164,18 @@ impl Panel {
     /// Lock immediately. A late successful login can only lead to a logout.
     pub fn hide(&mut self) {
         match self.pending.take() {
-            Some(op @ (Pending::Logout | Pending::CancelLogin(_))) => self.pending = Some(op),
+            Some(op @ (Pending::Logout(_) | Pending::CancelLogin(_))) => self.pending = Some(op),
             Some(Pending::Login(name)) if self.queued.is_none() => {
                 self.clear("正在关闭会话…");
                 self.pending = Some(Pending::CancelLogin(name));
             }
-            Some(Pending::Login(_) | Pending::Read) | None => {
+            action @ (Some(Pending::Login(_) | Pending::Read | Pending::Decide(_)) | None) => {
+                let recheck = matches!(action, Some(Pending::Decide(_))) && self.queued.is_none();
                 let csrf = std::mem::take(&mut self.csrf);
                 self.clear("已清除本地内容");
                 if !csrf.is_empty() {
                     self.send(
-                        Pending::Logout,
+                        Pending::Logout(recheck),
                         "DELETE",
                         SESSION.into(),
                         csrf,
@@ -246,6 +255,7 @@ impl Panel {
 
     fn load(&mut self, topic: Topic, page: u32) {
         self.topic = topic;
+        self.submitted = None;
         self.page = page;
         self.report = Page::default();
         self.scroll = 0;
@@ -283,6 +293,10 @@ impl Panel {
 
     /// Handle a browser key name or one printable ASCII character.
     pub fn key(&mut self, key: &str) {
+        if self.review.is_some() {
+            self.review_key(key);
+            return;
+        }
         if key == "Escape" || (!self.csrf.is_empty() && matches!(key, "q" | "Q")) {
             self.hide();
             return;
@@ -295,8 +309,22 @@ impl Panel {
         } else if let Some(next) = self.topic.select(key) {
             self.load(next, 0);
         } else {
-            let step = 1;
+            let step = if matches!(self.topic, Topic::Holds) {
+                2
+            } else {
+                1
+            };
             match key {
+                "n" | "N" if matches!(self.topic, Topic::Holds) => self.start_proposal(),
+                "a" | "A" if matches!(self.topic, Topic::Orders) => {
+                    self.start_review(Decision::Confirm);
+                }
+                "u" | "U" if matches!(self.topic, Topic::Orders) => {
+                    self.start_review(Decision::Recover);
+                }
+                "d" | "D" if matches!(self.topic, Topic::Orders) => {
+                    self.start_review(Decision::Reject);
+                }
                 "ArrowDown" if self.scroll + step < self.report.rows.len() => self.scroll += step,
                 "ArrowUp" => self.scroll = self.scroll.saturating_sub(step),
                 "Home" => self.scroll = 0,
@@ -314,6 +342,7 @@ impl Panel {
         match action {
             Pending::Login(name) => {
                 if let Some(token) = proof(body, &name) {
+                    self.actor = token.account;
                     self.csrf = token.csrf;
                     self.load(Topic::Stats, 0);
                 } else {
@@ -328,7 +357,8 @@ impl Panel {
                     self.clear(UNCERTAIN);
                 }
             }
-            Pending::Logout => {
+            Pending::Decide(sent) => self.status = sent.receipt(body, &mut self.submitted),
+            Pending::Logout(recheck) => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
                 struct Closed {
@@ -336,7 +366,13 @@ impl Panel {
                 }
                 self.clear(
                     if serde_json::from_str::<Closed>(body).is_ok_and(|r| r.ok) {
-                        "已退出"
+                        if recheck {
+                            "已退出，请重新登录核对原审批单"
+                        } else {
+                            "已退出"
+                        }
+                    } else if recheck {
+                        "服务端会话未确认关闭，请重新登录核对原审批单"
                     } else {
                         UNCERTAIN
                     },
@@ -372,7 +408,17 @@ impl Panel {
         };
         match reply {
             Some((200, body)) if body.len() <= 1_048_576 => self.success(action, body),
-            _ if matches!(action, Pending::Logout | Pending::CancelLogin(_)) => {
+            _ if matches!(action, Pending::Logout(true)) => {
+                self.clear("服务端会话未确认关闭，请重新登录核对原审批单");
+            }
+            _ if matches!(action, Pending::Decide(_)) => {
+                if matches!(reply, Some((401 | 403, _))) {
+                    self.clear("登录或授权已失效，请重新登录核对原审批单");
+                } else {
+                    self.status = CHECK_ORDER;
+                }
+            }
+            _ if matches!(action, Pending::Logout(false) | Pending::CancelLogin(_)) => {
                 self.clear(UNCERTAIN);
             }
             Some((401, _)) => self.clear("登录失败或会话过期"),
@@ -418,7 +464,7 @@ impl Panel {
             lines.push(line);
         };
         if self.csrf.is_empty() {
-            add("运营登录  /  报表");
+            add("运营登录  /  报表与资金复核");
             let marker = |focus| {
                 if self.editing_password == focus {
                     ">"
@@ -440,16 +486,37 @@ impl Panel {
             add(self.status);
             add("Tab 切换输入框  Enter 继续  Esc 清空");
             add("仅限运营账号。隐藏页面时自动锁定。");
+        } else if let Some(review) = &self.review {
+            for line in review.lines(&self.actor) {
+                add(&line);
+            }
         } else {
             let more = if self.report.more { "  有下页" } else { "" };
-            let access = "只读";
+            let can_request = self.report.proposals.iter().any(Option::is_some);
+            let access = if can_request {
+                "申请"
+            } else if matches!(self.topic, Topic::Orders) {
+                "复核"
+            } else {
+                "只读"
+            };
             add(&format!(
                 "运营 / {}  第 {} 页{more}  {access}",
                 self.topic.title(),
                 u64::from(self.page) + 1
             ));
-            add("1 概览  2 用户  3 渠道模型  4 价格  7 待结算  8 健康");
+            add("1 概览  2 用户  3 渠道模型  4 价格");
+            add("5 异常  6 审批  7 待结算    8 健康");
             add("上下滚动  PgUp/PgDn 翻页  R 刷新  Esc 退出");
+            if can_request {
+                add("选择首行  N 申请释放或按已确认金额补结  用量缺失只读");
+            }
+            if let Some(id) = &self.submitted {
+                add(&format!("申请 #{id}  待审批，按 6 核对"));
+            }
+            if !self.report.approvals.is_empty() {
+                add("选择首行  A 确认  D 驳回  U 按原单恢复");
+            }
             if !self.status.is_empty() {
                 add(self.status);
             }
