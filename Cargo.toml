@@ -10,6 +10,10 @@ description = "BurnCloud 客户控制台（Ratzilla 网页版）。"
 [lints.rust]
 unsafe_code = "forbid"
 
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
 [[bin]]
 name = "burncloud-console-build"
 path = "web/build/src/main.rs"
