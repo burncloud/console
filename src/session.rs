@@ -21,7 +21,7 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-pub use schema::migrate;
+pub(crate) use schema::migrate;
 
 static HASH_WORKERS: Semaphore = Semaphore::const_new(4);
 
@@ -94,9 +94,7 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], ApiError> {
     Ok(bytes)
 }
 
-/// # Errors
-/// Returns an error when no worker is available or derivation fails.
-pub async fn derive(password: String, salt: [u8; 32]) -> Result<[u8; 32], ApiError> {
+pub(crate) async fn derive(password: String, salt: [u8; 32]) -> Result<[u8; 32], ApiError> {
     let permit = HASH_WORKERS.try_acquire().map_err(|_| limited())?;
     let rounds = NonZeroU32::new(600_000).ok_or_else(unavailable)?;
     tokio::task::spawn_blocking(move || {
@@ -289,9 +287,7 @@ fn csrf_for(token: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest.finish())
 }
 
-/// # Errors
-/// Rejects invalid credentials, disallowed registration and unavailable account storage.
-pub async fn login(
+pub(crate) async fn login(
     state: &State,
     body: &[u8],
     register: bool,
@@ -302,9 +298,7 @@ pub async fn login(
     sign_in(state, parse(body)?, register, None).await
 }
 
-/// # Errors
-/// Rejects invalid registration data, conflicting attempts and incomplete account creation.
-pub async fn register_once(
+pub(crate) async fn register_once(
     state: &State,
     body: &[u8],
 ) -> Result<(Actor, String, String), ApiError> {
@@ -385,9 +379,7 @@ async fn sign_in(
     Ok((actor, token, csrf))
 }
 
-/// # Errors
-/// Rejects expired sessions, failed request checks and exhausted request limits.
-pub async fn verify(
+pub(crate) async fn verify(
     state: &State,
     token: &str,
     csrf: Option<&str>,
@@ -432,9 +424,7 @@ pub async fn verify(
     ))
 }
 
-/// # Errors
-/// Reports failures while invalidating the session in the database.
-pub async fn logout(state: &State, token: &str) -> Result<(), ApiError> {
+pub(crate) async fn logout(state: &State, token: &str) -> Result<(), ApiError> {
     sqlx::query(
         "DELETE FROM console_sessions s USING console_accounts a
          WHERE s.account=a.account AND s.token_hash=$1 AND a.role=$2",
@@ -446,9 +436,7 @@ pub async fn logout(state: &State, token: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// # Errors
-/// Returns an error if the configured owner cannot be authenticated.
-pub async fn verify_owner(db: &PgPool, password: String) -> Result<(), ApiError> {
+pub(crate) async fn verify_owner(db: &PgPool, password: String) -> Result<(), ApiError> {
     let owner = Proof::authenticate(db, "admin", "admin", password).await?;
     if owner.account != "ops_admin" {
         return Err(bad_login());

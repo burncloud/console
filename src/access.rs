@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Operator {
+pub(crate) struct Operator {
     username: String,
     pub(crate) password: String,
     profile: String,
@@ -59,9 +59,7 @@ fn registered(operators: &[Operator]) -> Result<Vec<&str>, ApiError> {
     Ok(names.into_iter().collect())
 }
 
-/// # Errors
-/// Rejects invalid operator definitions, conflicting accounts and failed database writes.
-pub async fn bootstrap(state: &State, operators: &[Operator]) -> Result<(), ApiError> {
+pub(crate) async fn bootstrap(state: &State, operators: &[Operator]) -> Result<(), ApiError> {
     let names = registered(operators)?;
     let mut credentials = Vec::new();
     for op in operators {
@@ -142,9 +140,7 @@ fn permitted(profile: &str, method: &str, path: &str) -> bool {
     }
 }
 
-/// # Errors
-/// Returns an error when the actor lacks permission or the current grant cannot be read.
-pub async fn authorize(
+pub(crate) async fn authorize(
     state: &State,
     actor: &Actor,
     method: &str,
@@ -175,9 +171,7 @@ fn render((account, username, profile, enabled, revision): Row) -> Value {
     json!({"account":account,"username":username,"profile":profile,"enabled":enabled,"revision":revision})
 }
 
-/// # Errors
-/// Rejects unexpected query parameters and reports database errors.
-pub async fn list(state: &State, query: &str) -> ApiResult {
+pub(crate) async fn list(state: &State, query: &str) -> ApiResult {
     if !query.is_empty() {
         return Err(invalid());
     }
@@ -190,9 +184,7 @@ pub async fn list(state: &State, query: &str) -> ApiResult {
     Ok(json!({"operators":rows.into_iter().map(render).collect::<Vec<_>>()}))
 }
 
-/// # Errors
-/// Rejects invalid requests, unknown operators, stale profile revisions and failed writes.
-pub async fn set(state: &State, body: &[u8]) -> ApiResult {
+pub(crate) async fn set(state: &State, body: &[u8]) -> ApiResult {
     if !body.trim_ascii_start().starts_with(b"{") {
         return Err(invalid());
     }

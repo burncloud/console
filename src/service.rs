@@ -6,11 +6,12 @@ use sqlx::PgPool;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-pub mod access;
+mod access;
 mod assets;
-pub mod bridge;
-pub mod identity_v2;
-pub mod session;
+mod bridge;
+mod identity_v2;
+mod session;
+mod test_database;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ApiError {
@@ -54,4 +55,20 @@ pub struct State {
     pub port: u16,
     pub bearer: Arc<str>,
     pub mutation: Arc<Mutex<()>>,
+}
+
+#[cfg(test)]
+fn test_state(db: PgPool, ops: bool) -> State {
+    State {
+        identity_v2: false,
+        funding: Funding::Approval,
+        assets: assets::Assets::default(),
+        identity: db.clone(),
+        db,
+        ops,
+        origin: "https://localhost:9000".into(),
+        port: 0,
+        bearer: "".into(),
+        mutation: Arc::default(),
+    }
 }
