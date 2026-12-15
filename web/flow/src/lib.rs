@@ -69,7 +69,7 @@ enum Modal {
     None,
     Create,
     Secret(String),
-    Entry,
+    Entry(usize),
     Routing(Preference),
     Revoke {
         disable: bool,
@@ -506,7 +506,7 @@ impl Controller {
                 self.load();
             }
             (Modal::Secret(_), _) => {}
-            (_, Input::Key(Key::Esc)) | (Modal::Entry, Input::Enter) => self.modal = Modal::None,
+            (_, Input::Key(Key::Esc)) | (Modal::Entry(_), Input::Enter) => self.modal = Modal::None,
             (Modal::Routing(pref), Input::Enter) => {
                 self.queue.push_back(Action::SetPreference(*pref));
                 self.modal = Modal::None;
@@ -692,7 +692,7 @@ impl Controller {
             && input == Input::Enter
             && self.nav.selected() < self.visible_rows()
         {
-            self.modal = Modal::Entry;
+            self.modal = Modal::Entry(self.nav.selected());
             return;
         }
         if let Input::Row(row) = input {
@@ -738,3 +738,6 @@ impl Controller {
 
 #[cfg(test)]
 mod tests;
+
+/// Ratzilla presentation rows and click targets.
+pub mod view;
