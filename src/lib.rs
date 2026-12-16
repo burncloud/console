@@ -2,6 +2,8 @@
 
 /// 登录后的页面状态及需要外层执行的操作。
 pub mod app;
+#[path = "../web/core/src/lib.rs"]
+pub mod client;
 /// 中英文界面文案与按键提示。
 pub mod i18n;
 /// 各页面的按键、操作和帮助条目。
