@@ -12,6 +12,9 @@ pub mod i18n;
 pub mod keymap;
 /// 将纳单位金额转换为显示文本。
 pub mod money;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "../terminal/src/lib.rs"]
+pub mod terminal;
 /// 按固定的 UTC 偏移计算用量区间并显示明细时间。
 pub mod time;
 #[cfg(target_arch = "wasm32")]
