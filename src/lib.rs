@@ -4,6 +4,8 @@
 pub mod app;
 #[path = "../web/core/src/lib.rs"]
 pub mod client;
+#[path = "../web/flow/src/lib.rs"]
+pub mod flow;
 /// 中英文界面文案与按键提示。
 pub mod i18n;
 /// 各页面的按键、操作和帮助条目。
