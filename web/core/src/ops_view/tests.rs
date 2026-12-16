@@ -254,3 +254,68 @@ fn malformed_replies_cannot_inject_markup_or_credentials() {
     p.receive(op.id, Some((200, &"x".repeat(1_048_577))));
     assert!(screen(&p).contains(BAD_REPLY));
 }
+
+#[test]
+fn incident_waiting_order_and_health_have_no_mutating_shortcuts() {
+    let mut p = open();
+    let row = json!({"account":"alice","created_at":2,"request_id":"batch=3","held_nanos":"5","confirmed_nanos":"4"});
+    let mut incident = row.clone();
+    incident["request_id"] = json!("order#2026");
+    incident["kind"] = json!("settle_unfinished");
+    incident["hold_id"] = json!("volatile-identifier");
+    let data = report(&mut p, "5", "holds", &json!({"holds":[incident]}));
+    assert!(
+        data.contains("结算中断")
+            && data.contains("[已隐藏]")
+            && !data.contains("volatile-identifier")
+    );
+    let mut order = json!({"id":"1","requester":"ops_admin","reviewer":null,"status":"pending","created_at":3,"reviewed_at":null,"request":{"action":"holds/release","kind":"usage_unreadable","account":"alice","amount_nanos":null,"reference":"private-ref","request_id":"r","hold_id":"h"}});
+    let present = |p: &mut Panel, row: &Value| {
+        report(
+            p,
+            "6",
+            "approvals?page=0",
+            &json!({"approvals":[row],"more":false}),
+        )
+    };
+    let data = present(&mut p, &order);
+    assert!(
+        data.contains("待审批") && data.contains("释放 alice") && !data.contains("private-ref")
+    );
+    order["request"]["amount_nanos"] = json!("2");
+    assert!(present(&mut p, &order).contains(BAD_REPLY));
+    order["request"]["action"] = json!("holds/settle");
+    assert!(present(&mut p, &order).contains("结算 alice"));
+    order["request"] =
+        json!({"action":"credits","amount":"1.23","credit_id":"c","account":"alice"});
+    assert!(present(&mut p, &order).contains("入账 alice USD 1.23"));
+    assert!(report(
+        &mut p,
+        "6",
+        "approvals?page=0",
+        &json!({"approvals":[order,order],"more":false})
+    )
+    .contains(BAD_REPLY));
+    p.paste("confirm\n");
+    for key in ["c", "y", "!", "/", "x", "approve", "Enter"] {
+        p.key(key);
+    }
+    read(&mut p, "approvals?page=0");
+    p.receive(p.serial, None);
+    let data = report(
+        &mut p,
+        "7",
+        "holds/waiting?page=0",
+        &json!({"waiting":[row],"more":false}),
+    );
+    assert!(data.contains("已确认 0.000000004"));
+    let data = report(
+        &mut p,
+        "8",
+        "health",
+        &json!({"wallet":true,"identity":false,"relay":true}),
+    );
+    assert!(data.contains("身份 异常"));
+    p.key("Escape");
+    assert_eq!(p.take().unwrap().method, "DELETE");
+}
