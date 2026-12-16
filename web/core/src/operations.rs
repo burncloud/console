@@ -1,5 +1,7 @@
 //! A separate operator origin and cookie jar are mandatory. No gateway token is used.
+mod management;
 use crate::client::{decode, model::Session, Fault};
+pub use management::{KeyChange, Period};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
