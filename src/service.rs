@@ -11,6 +11,7 @@ mod assets;
 mod bridge;
 mod customer;
 mod identity_v2;
+pub mod ops;
 mod session;
 mod test_database;
 
