@@ -1,7 +1,9 @@
 /// 界面语言。启动时按浏览器语言选，之后只在内存里切换。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
+    /// 中文。
     Zh,
+    /// 英文。
     En,
 }
 
@@ -34,30 +36,55 @@ impl Lang {
 /// 界面文案的键。每加一个键，[`text`] 里中英文两边都必须写，缺哪边都编译不过。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Msg {
+    /// 余额与用量页的标题。
     BalanceTitle,
+    /// 可用余额标签。
     Available,
+    /// 冻结金额标签。
     Held,
+    /// 解释进行中请求如何预扣及结算。
     HeldHelp,
+    /// 当地今日消费标签。
     SpentToday,
+    /// 近七天消费标签。
     Spent7Days,
+    /// 近三十天消费标签。
     Spent30Days,
+    /// 账本明细的标题。
     LedgerTitle,
+    /// 明细所用时区的标签。
     LedgerTimeZone,
+    /// 明细的时间列标题。
     ColTime,
+    /// 明细的请求号列标题。
     ColRequest,
+    /// 明细的交易类型列标题。
     ColKind,
+    /// 明细的美元金额列标题。
     ColAmount,
+    /// 标识扣费记录。
     KindCharge,
+    /// 标识入账记录。
     KindCredit,
+    /// 连接已建立的提示。
     Connected,
+    /// 正在重试的提示。
     Retrying,
+    /// 连接已断开的提示。
     Disconnected,
+    /// 登录会话已过期的提示。
     SessionExpired,
+    /// 请求过于频繁时的重试提示。
     RateLimited,
+    /// 刷新数据的操作名称。
     Refresh,
+    /// 查看帮助的操作名称。
     Help,
+    /// 退出登录的操作名称。
     Quit,
+    /// 两种语言共用的切换标签。
     Language,
+    /// 账本没有明细时的提示。
     NoEntries,
 }
 
@@ -153,15 +180,25 @@ pub const fn text(lang: Lang, msg: Msg) -> &'static str {
 /// 键位提示的文案键，供底栏和帮助浮层用。和 [`Msg`] 一样，每加一个键，[`hint_text`] 里中英文两边都必须写。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hint {
+    /// 提示如何移动选中行。
     Select,
+    /// 提示如何在列表中翻页。
     Page,
+    /// 提示如何跳到首行或末行。
     Ends,
+    /// 提示如何切换用量统计时段。
     Window,
+    /// 提示如何刷新当前页。
     Refresh,
+    /// 提示如何查看帮助。
     Help,
+    /// 提示如何退出登录。
     SignOut,
+    /// 提示如何在余额页和密钥页之间切换。
     Tabs,
+    /// 提示如何切换界面语言。
     Language,
+    /// 提示如何关闭浮层。
     Close,
 }
 

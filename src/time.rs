@@ -24,6 +24,7 @@ impl UtcOffset {
         }
     }
 
+    /// 返回相对 UTC 的偏移分钟数。东为正，西为负。
     #[must_use]
     pub fn minutes(self) -> i32 {
         self.0
@@ -53,8 +54,11 @@ impl UtcOffset {
 /// 总表上的费用合计区间：今日、近 7 天、近 30 天，都按本地日历日算，并且包含今天。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageWindow {
+    /// 当地今天。
     Today,
+    /// 从六天前到今天，共七个当地日历日。
     Last7Days,
+    /// 从二十九天前到今天，共三十个当地日历日。
     Last30Days,
 }
 

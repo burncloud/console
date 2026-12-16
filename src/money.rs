@@ -6,7 +6,9 @@ const DISPLAY_DECIMALS: u64 = 1_000;
 /// 明细金额前面的符号：扣费是减号，入账是加号。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sign {
+    /// 在扣费金额前显示减号。
     Minus,
+    /// 在入账金额前显示加号。
     Plus,
 }
 
