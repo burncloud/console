@@ -21,3 +21,7 @@ path = "web/build/src/main.rs"
 [[example]]
 name = "console-client-check"
 path = "web/core/examples/console-client-check.rs"
+
+[[example]]
+name = "console-operations-check"
+path = "web/core/examples/console-operations-check.rs"
