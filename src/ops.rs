@@ -242,6 +242,19 @@ pub async fn dispatch(
     {
         return Err(ApiError::new(403, "approval_required"));
     }
+    if matches!(
+        path,
+        "/approvals"
+            | "/approvals/request"
+            | "/approvals/confirm"
+            | "/approvals/reject"
+            | "/approvals/recover"
+    ) {
+        if state.funding == crate::Funding::LegacyDirect {
+            return Err(ApiError::new(403, "forbidden"));
+        }
+        return approval::dispatch(state, actor, method, path, query, body).await;
+    }
     if path == "/operators" && method == "GET" && body.is_empty() {
         return crate::access::list(state, query).await;
     }
