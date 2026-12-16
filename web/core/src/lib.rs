@@ -329,3 +329,7 @@ impl Client {
 
 #[cfg(test)]
 mod tests;
+
+/// Isolated native operator client. Never linked into the customer WASM target.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod operations;
