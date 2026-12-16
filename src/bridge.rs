@@ -71,7 +71,7 @@ fn upstream() -> ApiError {
 }
 
 impl State {
-    pub async fn relay_alive(&self) -> bool {
+    pub(crate) async fn relay_alive(&self) -> bool {
         let probe = async {
             let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))
                 .await
