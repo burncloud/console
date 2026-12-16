@@ -33,9 +33,7 @@ FOR EACH ROW WHEN (NEW.role='customer') EXECUTE FUNCTION console_access_sync();
 INSERT INTO router_disabled_accounts(account)
 SELECT account FROM console_accounts WHERE role='customer' AND NOT enabled ON CONFLICT DO NOTHING;
 ";
-/// # Errors
-/// Returns an error if the database cannot apply the required schema changes.
-pub async fn migrate(db: &PgPool) -> Result<(), sqlx::Error> {
+pub(crate) async fn migrate(db: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
     tx.commit().await
@@ -99,9 +97,7 @@ impl State {
         matches!(timeout(Duration::from_secs(3), probe).await, Ok(Some(())))
     }
 
-    /// # Errors
-    /// Rejects unsupported routes, failed relay requests and malformed responses.
-    pub async fn admin(&self, route: &str, body: Value) -> ApiResult {
+    pub(crate) async fn admin(&self, route: &str, body: Value) -> ApiResult {
         if !allowed(self.ops, route) {
             return Err(ApiError::new(403, "forbidden"));
         }

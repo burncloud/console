@@ -78,9 +78,7 @@ CREATE TABLE IF NOT EXISTS console_attempts (
 );
 ";
 
-/// # Errors
-/// Returns an error if the database cannot apply the required schema changes.
-pub async fn migrate(state: &State, ops_password: &str) -> Result<(), ApiError> {
+pub(crate) async fn migrate(state: &State, ops_password: &str) -> Result<(), ApiError> {
     if !valid_password(ops_password) {
         return Err(bad_input());
     }

@@ -10,9 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 
-/// # Errors
-/// Returns an error if the database cannot apply the required schema changes.
-pub async fn migrate(identity: &PgPool) -> Result<(), sqlx::Error> {
+pub(crate) async fn migrate(identity: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = identity.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(21163457, 3)")
         .execute(&mut *tx)
@@ -74,9 +72,7 @@ async fn guard(db: &mut PgConnection, account: &str, token: &str) -> Result<(), 
     Ok(())
 }
 
-/// # Errors
-/// Rejects invalid key operations, stale sessions and failed database transactions.
-pub async fn keys(
+pub(crate) async fn keys(
     state: &State,
     actor: &Actor,
     token: &str,
