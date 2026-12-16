@@ -2,15 +2,15 @@
 
 `burncloud-console-build` 使用根包的 Rust 1.100.0 工具链。以下命令在仓库根目录执行。
 
-## 构建使用统一清单的网页
+## 构建本仓库的网页
 
-安装 wasm32-unknown-unknown 标准库和 wasm-bindgen CLI 0.2.130。指定可信的 Console 工程根目录。目录中必须有 `Cargo.toml`、`Cargo.lock` 和 `web/`。根库须生成 `burncloud_console.wasm`。以下命令编译该模块并将网页发布到工程的 `web/dist`。
+安装 wasm32-unknown-unknown 标准库和 wasm-bindgen CLI 0.2.130。根库会生成 `burncloud_console.wasm`。下面的命令编译该模块并将网页发布到 `web/dist`。
 
 ```bash
-cargo run --locked --bin burncloud-console-build -- --console /path/to/console
+cargo run --locked --bin burncloud-console-build -- --console .
 ```
 
-离线使用前可在目标工程内执行 `cargo fetch --locked`，或配置完整的离线源。
+独立仓库首次运行 Cargo 需要获取根锁文件中的依赖，包括固定提交的 BurnCloud Next。离线使用前可先执行 `cargo fetch --locked`，或配置完整的离线源。网页的验收步骤见 [网页说明](../README.md)。
 
 ## 打包已有绑定文件
 
