@@ -66,6 +66,7 @@ fn run(command: &mut Command, context: &str) -> io::Result<Vec<u8>> {
 fn build(
     root: &Path,
     output: &Path,
+    module: &str,
     mut execute: impl FnMut(&mut Command, &str) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
     let version = execute(
@@ -93,7 +94,7 @@ fn build(
     )?;
     execute(
         Command::new("wasm-bindgen")
-            .arg(target.join("wasm32-unknown-unknown/release/burncloud_console_web.wasm"))
+            .arg(target.join("wasm32-unknown-unknown/release").join(module))
             .args([
                 "--target",
                 "web",
@@ -160,28 +161,36 @@ fn publish(
     args: &[OsString],
     execute: impl FnMut(&mut Command, &str) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
-    let (root, prebuilt) = match args {
-        [mode, path] if mode == "--package" => (path, true),
-        [path] if path != "--package" => (path, false),
+    let (root, module) = match args {
+        [mode, path] if mode == "--package" => (path, None),
+        [mode, path] if mode == "--console" => (path, Some("burncloud_console.wasm")),
+        [path] if path != "--package" && path != "--console" => {
+            (path, Some("burncloud_console_web.wasm"))
+        }
         _ => {
             return Err(io::Error::other(
-                "usage: burncloud-console-build [--package] DIRECTORY",
+                "usage: burncloud-console-build [--console | --package] DIRECTORY",
             ))
         }
     };
     let root = Path::new(root).canonicalize()?;
-    let output = root.join("dist");
+    let destination = if module == Some("burncloud_console.wasm") {
+        root.join("web")
+    } else {
+        root.clone()
+    };
+    let output = destination.join("dist");
     if output.try_exists()? {
         return Err(io::Error::other(
             "move the previous dist directory before rebuilding",
         ));
     }
-    let staging = root.join(format!(".dist-{}", std::process::id()));
+    let staging = destination.join(format!(".dist-{}", std::process::id()));
     fs::create_dir(&staging)?;
-    let result = if prebuilt {
-        package(&root, &staging)
+    let result = if let Some(module) = module {
+        build(&root, &staging, module, execute).and_then(|()| package(&staging, &staging))
     } else {
-        build(&root, &staging, execute).and_then(|()| package(&staging, &staging))
+        package(&root, &staging)
     }
     .and_then(|()| fs::rename(&staging, &output));
     if result.is_err() {
@@ -320,6 +329,40 @@ mod tests {
                 io::ErrorKind::InvalidData
             );
         }
+    }
+
+    #[test]
+    fn console_build_publishes_the_root_library_in_web_dist() {
+        let root = Project::new("console");
+        let web = root.0.join("web");
+        fs::create_dir(&web).unwrap();
+        let args = ["--console".into(), root.0.clone().into_os_string()];
+        let mut calls = 0;
+        publish(&args, |command, _| {
+            calls += 1;
+            match calls {
+                1 => return Ok(b"wasm-bindgen 0.2.130".to_vec()),
+                2 => assert_eq!(command.get_current_dir(), Some(root.0.as_path())),
+                3 => {
+                    let args = command.get_args().collect::<Vec<_>>();
+                    assert_eq!(
+                        args[0],
+                        root.0
+                            .join("target/wasm32-unknown-unknown/release/burncloud_console.wasm")
+                    );
+                    let staging = Path::new(args[7]);
+                    assert_eq!(staging.parent(), Some(web.as_path()));
+                    fs::write(staging.join("console.js"), JS)?;
+                    fs::write(staging.join("console_bg.wasm"), WASM)?;
+                }
+                _ => panic!("unexpected build step"),
+            }
+            Ok(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(calls, 3);
+        assert!(!root.0.join("dist").exists());
+        Project(web).check();
     }
 
     #[test]
