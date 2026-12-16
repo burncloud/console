@@ -116,7 +116,7 @@ dependencies = [
 [[package]]
 name = "billing"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 dependencies = [
  "kernel",
 ]
@@ -811,7 +811,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 [[package]]
 name = "identity"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 dependencies = [
  "kernel",
 ]
@@ -869,7 +869,7 @@ dependencies = [
 [[package]]
 name = "interfaces"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 dependencies = [
  "billing",
  "identity",
@@ -926,7 +926,7 @@ dependencies = [
 [[package]]
 name = "kernel"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 
 [[package]]
 name = "libc"
@@ -1072,7 +1072,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "operations"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 dependencies = [
  "kernel",
 ]
@@ -1604,7 +1604,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "supply"
 version = "0.11.0"
-source = "git+https://github.com/burncloud/next?rev=670925b754d38b533dfe91b9ad09efd833c050bd#670925b754d38b533dfe91b9ad09efd833c050bd"
+source = "git+https://github.com/burncloud/next?rev=c116e4136118963ee5096bfbc686dc7a9fdd500d#c116e4136118963ee5096bfbc686dc7a9fdd500d"
 dependencies = [
  "kernel",
 ]
