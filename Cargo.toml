@@ -55,6 +55,10 @@ required-features = ["reports"]
 name = "burncloud-console-build"
 path = "web/build/src/main.rs"
 
+[[bin]]
+name = "burncloud-tui"
+path = "terminal/src/main.rs"
+
 [[example]]
 name = "console-client-check"
 path = "web/core/examples/console-client-check.rs"
