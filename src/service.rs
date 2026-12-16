@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 pub mod access;
 mod assets;
 pub mod bridge;
+pub mod identity_v2;
 pub mod session;
 
 #[derive(Debug, PartialEq, Eq)]
