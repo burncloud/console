@@ -1,0 +1,178 @@
+use super::{Call, Panel, BAD_REPLY, SESSION, UNCERTAIN};
+use serde_json::{json, Value};
+
+fn screen(p: &Panel) -> String {
+    p.lines(100, 40).join(" ")
+}
+
+fn identity() -> Value {
+    json!({"account":"ops_admin","username":"admin","role":"admin","csrf":"T".repeat(43)})
+}
+
+fn input(p: &mut Panel) {
+    p.paste("AdMiN");
+    p.key("Tab");
+    p.paste("test-password!\r\n");
+    assert!(!screen(p).contains("AdMiN"));
+    assert!(!screen(p).contains("test-password"));
+    p.key("Enter");
+}
+
+fn start() -> (Panel, Call) {
+    let mut p = Panel::new();
+    input(&mut p);
+    let call = p.take().unwrap();
+    assert_eq!(call.method, "POST");
+    assert_eq!(call.path, SESSION);
+    assert_eq!(call.csrf, "login");
+    assert_eq!(
+        serde_json::from_str::<Value>(call.body.as_ref().unwrap()).unwrap(),
+        json!({"username":"admin","password":"test-password!"})
+    );
+    assert!(p.username.is_empty() && p.password.is_empty());
+    assert!(p.take().is_none());
+    (p, call)
+}
+
+fn opened() -> Panel {
+    let (mut p, login) = start();
+    p.receive(login.id, Some((200, &identity().to_string())));
+    p
+}
+
+fn read(p: &mut Panel, path: &str) -> Call {
+    let op = p.take().unwrap();
+    assert_eq!(op.method, "GET");
+    assert_eq!(op.path, format!("/ops/v1/{path}"));
+    assert_eq!(op.csrf, "T".repeat(43));
+    assert!(op.body.is_none());
+    op
+}
+
+fn report(p: &mut Panel, key: &str, path: &str, data: &Value) -> String {
+    p.key(key);
+    let call = read(p, path);
+    p.receive(call.id, Some((200, &data.to_string())));
+    let result = screen(p);
+    assert!(!result.contains(&"T".repeat(43)));
+    result
+}
+
+fn stats() -> Value {
+    json!({"more":false,"since":10,"until":86_400_010,
+       "traffic":[{"model":"tiny","channel":"local","attempts":4,"succeeded":3,"excluded":1}],
+       "revenue":[{"account":"alice","model":null,"channel":null,"charges":1,"charged":"9999999999999999","metered":0,"uncached":null,"cached":null,"output":null}]})
+}
+
+#[test]
+fn strict_login_and_no_cookie_restoration_or_replay() {
+    let mut p = Panel::new();
+    assert!(p.take().is_none());
+    p.paste("admin");
+    p.key("Enter");
+    for bad in [
+        "p\nEnter\nabcd",
+        "password\n\n",
+        "1234\t67890",
+        &"x".repeat(257),
+    ] {
+        p.paste(bad);
+        p.key("Enter");
+        assert!(p.take().is_none() && p.password.is_empty());
+    }
+    p.hide();
+    input(&mut p);
+    p.hide();
+    assert!(p.take().is_none());
+    for (field, value) in [
+        ("username", "ops.other"),
+        ("role", "customer"),
+        ("account", "u_012"),
+        ("csrf", "bad"),
+        ("echo", "bad"),
+    ] {
+        let (mut p, login) = start();
+        let mut wrong = identity();
+        wrong[field] = json!(value);
+        p.receive(login.id, Some((200, &wrong.to_string())));
+        assert!(p.take().is_none() && p.csrf.is_empty());
+    }
+    let (mut p, login) = start();
+    p.receive(login.id, None);
+    p.receive(login.id, Some((200, &identity().to_string())));
+    assert!(p.take().is_none() && p.csrf.is_empty());
+}
+
+#[test]
+fn named_operators_can_switch_away_from_a_forbidden_dashboard() {
+    let mut p = Panel::new();
+    for c in "ops.support".chars() {
+        p.key(&c.to_string());
+    }
+    p.key("Enter");
+    p.paste("test-only-1\n");
+    p.key("Enter");
+    let id = p.take().unwrap().id;
+    let mut named = identity();
+    named["account"] = json!(format!("ops_{}", "c".repeat(32)));
+    named["username"] = json!("ops.support");
+    p.receive(id, Some((200, &named.to_string())));
+    let op = read(&mut p, "stats?days=1&page=0");
+    p.receive(op.id, Some((403, r#"{"error":"forbidden"}"#)));
+    assert!(screen(&p).contains("权限"));
+    let accounts = json!({"accounts":[{"account":"a","username":"sk-regression","created_at":1,"enabled":true,"available":"-1","held":"20","deposited":"1","account_pending":false}],"more":false});
+    let result = report(&mut p, "Tab", "accounts?page=0", &accounts);
+    assert!(!result.contains("sk-regression"));
+    assert!(result.contains("[已隐藏]") && result.contains("-0.000000001"));
+    p.key("r");
+    assert!(!screen(&p).contains("-0.000000001"));
+    let op = read(&mut p, "accounts?page=0");
+    p.receive(op.id, Some((403, r#"{"error":"invalid_csrf"}"#)));
+    assert_eq!(p.csrf, "");
+}
+
+#[test]
+fn hidden_login_or_in_flight_read_can_only_trigger_logout() {
+    let (mut p, op) = start();
+    p.hide();
+    p.hide();
+    p.receive(op.id, Some((200, &identity().to_string())));
+    p.hide();
+    let close = p.take().unwrap();
+    assert_eq!(close.method, "DELETE");
+    assert_eq!(close.path, SESSION);
+    assert_eq!(close.csrf, "T".repeat(43));
+    assert_eq!(close.body.as_deref(), Some("{}"));
+    p.receive(close.id, None);
+    assert!(p.csrf.is_empty() && screen(&p).contains(UNCERTAIN));
+    let mut p = opened();
+    let old = read(&mut p, "stats?days=1&page=0");
+    p.hide();
+    let close = p.take().unwrap();
+    p.receive(old.id, Some((200, &stats().to_string())));
+    assert!(!screen(&p).contains("alice"));
+    assert_eq!(close.method, "DELETE");
+    p.receive(close.id, Some((200, r#"{"ok":true}"#)));
+    assert!(screen(&p).contains("已退出") && p.take().is_none());
+}
+
+#[test]
+fn stale_duplicate_wrong_and_lost_responses_never_repopulate_rows() {
+    let mut p = opened();
+    p.receive(p.serial, Some((200, &stats().to_string())));
+    let op = read(&mut p, "stats?days=1&page=0");
+    p.receive(op.id + 1, Some((200, &stats().to_string())));
+    assert!(!screen(&p).contains("alice"));
+    p.receive(op.id, Some((200, r#"{"accounts":[],"more":false}"#)));
+    assert!(screen(&p).contains(BAD_REPLY));
+    p.receive(op.id, Some((200, &stats().to_string())));
+    assert!(!screen(&p).contains("alice"));
+    p.key("Enter");
+    let op = read(&mut p, "stats?days=1&page=0");
+    p.receive(op.id, None);
+    assert!(screen(&p).contains("超时") && p.take().is_none());
+    p.key("Enter");
+    let op = read(&mut p, "stats?days=1&page=0");
+    p.receive(op.id, Some((401, "sensitive-error-body")));
+    assert!(!screen(&p).contains("sensitive") && p.csrf.is_empty());
+}

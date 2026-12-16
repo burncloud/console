@@ -1,6 +1,7 @@
 //! Same-origin API protocol and customer session for the Ratzilla console.
 #![forbid(unsafe_code)]
 mod model;
+pub mod ops_view;
 mod request;
 use crate::time::UsageWindow;
 use model::{Balance, Cursor, Issued, Keys, Session, Statement};
