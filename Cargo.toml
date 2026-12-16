@@ -1,5 +1,6 @@
 [package]
 name = "burncloud-console"
+default-run = "burncloud-console"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.100.0"
@@ -71,7 +72,3 @@ path = "web/core/examples/console-client-check.rs"
 [[example]]
 name = "console-operations-check"
 path = "web/core/examples/console-operations-check.rs"
-
-[[test]]
-name = "service"
-path = "src/service.rs"

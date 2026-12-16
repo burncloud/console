@@ -18,7 +18,7 @@ const FILES: [(&str, &str); 5] = [
 const PAGE_POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 
 #[derive(Default, Clone)]
-pub struct Assets(BTreeMap<&'static str, (&'static str, Bytes)>);
+pub(crate) struct Assets(BTreeMap<&'static str, (&'static str, Bytes)>);
 
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid Console build")

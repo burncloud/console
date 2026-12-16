@@ -1,11 +1,13 @@
 use crate::{Actor, ApiError, ApiResult, State};
 use serde_json::{json, Value};
 
-pub mod approval;
+pub(crate) mod approval;
 mod health;
 mod holds;
 mod query;
 mod reports;
+
+pub(crate) use health::start_monitor;
 
 fn invalid() -> ApiError {
     ApiError::new(422, "invalid_input")
@@ -226,9 +228,7 @@ async fn change(state: &State, path: &str, body: &[u8]) -> ApiResult {
     }
 }
 
-/// # Errors
-/// Rejects unauthorized actions, invalid payloads and failed operator requests.
-pub async fn dispatch(
+pub(crate) async fn dispatch(
     state: &State,
     actor: &Actor,
     method: &str,
