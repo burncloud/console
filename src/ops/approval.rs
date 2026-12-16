@@ -48,9 +48,7 @@ const LIST: &str = "SELECT row_to_json(t)::text FROM (
         FROM console_approvals a ORDER BY a.id DESC LIMIT 51 OFFSET $1
     ) t";
 
-/// # Errors
-/// Returns an error if the database cannot apply the required schema changes.
-pub async fn migrate(db: &PgPool) -> Result<(), ApiError> {
+pub(crate) async fn migrate(db: &PgPool) -> Result<(), ApiError> {
     let mut tx = db.begin().await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
     tx.commit().await?;

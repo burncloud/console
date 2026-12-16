@@ -1,129 +1,49 @@
-# burncloud-template
+# BurnCloud Console
 
-BurnCloud 各 Rust crate 仓库的模板。仓库根的清单、锁文件和工具链可以直接复制到新仓库。`.github/workflows/ci.yml` 调用 [burncloud/ci](https://github.com/burncloud/ci) 的共享工作流，用来在另一个仓库里跑出真实的检查名。
+这个版本提供客户与运营 HTTPS API，保留原有的 Rust 页面状态、键位、金额与时区库。客户前端仅采用 Ratzilla。源码、键盘操作与独立构建步骤见 web/README.md。未提供经浏览器验收的 WASM 成品。
 
-调用方 `uses` 用 `@latest`。每次 [burncloud/ci](https://github.com/burncloud/ci) 合并到 main 之后，先打 `vX.Y.Z`，再把 `latest` 移到同一个提交。要钉死某一次发布，可以用 40 位完整 SHA，或不可移动的 `vX.Y.Z`。`v1`、`main` 这类其他浮动名仍然禁止。
+## 配合完整交付包使用
 
-## 用这个模板新建 crate 仓库
+以下命令在配套交付包根目录执行。源码构建需要与本仓库锁文件匹配的离线归档和固定版本的 Next。旧交付包中的独立终端和网页清单已合并，不能只替换其中的 Console 目录。完整接口定义见交付包的 `docs/console-api.json`。
 
-1. 用 GitHub 的模板仓库功能创建新仓库，或把本仓库里提交的文件复制到新仓库根目录。
-2. 这些文件放进**默认分支的第一笔提交**。不要靠之后的 pull request 补 `.github/`、`rust-toolchain.toml` 或 `Cargo.toml` 的 `[lints]`，防作弊检查会拒绝。
-3. 把包名、说明和库代码换成新 crate 的内容。保持 `edition`、`rust-version`、`[lints.rust] unsafe_code = "forbid"`，并重新生成后提交 `Cargo.lock`。
-4. 不引入第三方依赖时，不必提交 `supply-chain/`。一旦依赖来自 crates.io，或其他不是 `git+https://github.com/burncloud/` 的来源，就要 `cargo vet init` 并提交 `supply-chain/`，否则 `cargo vet` 会失败。
-5. 工具链继续用仓库根的 `rust-toolchain.toml`，不要改成浮动的 `stable`。
+| 用途 | 从源码构建后运行 | 使用预编译程序 |
+|---|---|---|
+| 客户与运营 API、权限、客户驱动验收 | `./burncloud console-api-test` | `./console test` |
+| 上述验收加异常单恢复 | `./burncloud console-test` | `./console test && ./console holds` |
+| 前台启动本地 HTTPS 服务 | `./burncloud console` | `./console start` |
+| 交互终端与自动验收 | `./burncloud tui`、`./burncloud tui-test` | `./console tui`、`./console tui-test` |
+| 浏览器演示 | `./burncloud console-web` 构建并启动 | `./console web` 加载已有的网页资源 |
 
-本模板不提交 `deny.toml`。共享工作流会从调用方仓库向上查找；找不到时使用 `burncloud/ci` 里的默认 `deny.toml`。只有策略和默认值不同时才在调用方提交自己的文件，而那个文件一旦提交就受保护。
+启动器只使用临时账户、回环测试上游和独立 PostgreSQL。客户前缀为 `/console/v1`，运营前缀为 `/ops/v1`。两者的主机名、端口、Cookie 名称和角色不同。启动器会打印监听地址、临时证书路径、运营口令文件路径及终端连接命令。不要将密码或服务凭证写进参数或日志。正常退出会删除临时数据库。
 
-## 从本模板新建仓库后必须做的设置
+默认启动器为 admin 和 ops.finance 生成不同的本地测试口令。资金操作须通过 /approvals/request 申请，再由另一名有权限的用户确认或驳回。结果为 uncertain 时，先核对原记录，再通过 /approvals/recover 按原编号恢复。旧直接写入口仅供独立的单管理员回归测试使用。
 
-下面的设置由新建仓库的人来做。本模板只把要求写在这里，不改组织设置，也不改任何仓库的规则集。
+## 源码
 
-调用方工作流 `.github/workflows/ci.yml` 的名字是 `CI`，不要改成 `Rust`。`uses` 用 `@latest`。检查名里的 `rust /` 来自 job id `rust`。
+- `src/lib.rs` 保留纯 Rust 客户端状态与显示逻辑。原生依赖仅针对非 WASM 平台。
+- `src/main.rs` 从标准输入读取一次本地私有配置，启动两套回环 HTTPS 服务。
+- `src/entry.rs` 校验来源、CSRF、会话与请求大小，记录写操作和结果。未确认的写操作需与业务记录核对。
+- `src/session.rs` 管理账户、密码、限流和会话。Router 持有写账本租约。注册中断后，同名用户可登录恢复开户。
+- `src/customer.rs` 按会话账户查询资金、已入账费用、Token 明细和售价，管理密钥与路由偏好。
+- `src/access.rs` 按配置初始化命名运营身份，保存角色与版本。角色变更使已有会话失效。
+- `src/ops/approval.rs` 持久化双人审批，在 recovery 模块核对原始凭据、金额、冻结和借贷分录。
+- `src/ops.rs` 处理客户、现有模型供给、审核、充值、限额、异常订单、服务状态及运营统计。
+- `src/bridge.rs` 只允许固定的 Router 管理接口。浏览器不接收管理凭证。
 
-### 仓库必须公开
+## 独立测试
 
-仓库必须是 public。GitHub 免费套餐下，私有仓库用不了规则集和分支保护。
-
-### 单仓库规则集或分支保护
-
-规则集 JSON 以 [burncloud/ci 的 `docs/rulesets/crate-main.json`](https://github.com/burncloud/ci/blob/main/docs/rulesets/crate-main.json) 为准。本仓库不复制这份 JSON。
-
-在 `main` 上按那份 JSON 配置本仓库自己的规则集：
-
-- 禁止直接推送，禁止强推，合并必须走 pull request。
-- 至少 1 人批准，并且要求 Code Owner 审批。
-- 推了新提交之后，已有批准作废，需要重新审批。
-- 必需状态检查使用下面实测的 `rust / ...` 名字。每一项的 `integration_id` 都是 `15368`（GitHub Actions）。`rust / resolve` 的结论是 skipped，不要把它设为必需检查。
-- `bypass_actors` 使用 `{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"pull_request"}`。这是仓库管理员，而且只能在 pull request 里绕过，用来合并改了受保护路径的 PR。
-- 免费套餐没有 `evaluate`。规则集先以 Disabled 建立，把 API 读回的内容和 `crate-main.json` 核对一致，再改成 Active。
-
-仓库设置里还要做两件事：外部贡献者的 pull request 在跑 Actions 之前必须先批准；关闭「允许 GitHub Actions 创建和批准 PR」。
-
-这次在私有调用方上实测到的 19 个检查名：
-
-| 检查名 | 设为必需 |
-| --- | --- |
-| `rust / lint / fmt` | 是 |
-| `rust / lint / clippy` | 是 |
-| `rust / lint / unsafe` | 是 |
-| `rust / test / cargo-test` | 是 |
-| `rust / test / doc-test` | 是 |
-| `rust / test / cargo-doc` | 是 |
-| `rust / test / msrv` | 是 |
-| `rust / test / extra-targets` | 是 |
-| `rust / test / wit` | 是 |
-| `rust / test / proptest` | 是 |
-| `rust / test / fuzz` | 是 |
-| `rust / test / mutants` | 是 |
-| `rust / supply-chain / deny` | 是 |
-| `rust / supply-chain / audit` | 是 |
-| `rust / supply-chain / vet` | 是 |
-| `rust / api / semver` | 是 |
-| `rust / api / capabilities` | 是 |
-| `rust / protect / protected-paths` | 是 |
-| `rust / resolve` | 否。结论是 skipped |
-
-### 审批账号
-
-`.github/CODEOWNERS` 用前导斜杠写出仓库根上的受保护路径。`**/Cargo.toml` 和 `**/build.rs` 覆盖 workspace 成员的清单和构建脚本。`Cargo.lock` 不在里面。
-
-每一行是 `@rustburn` 和 `@ivories`。rustburn 写代码，是仓库所有者，紧急时走管理员在 pull request 里的 bypass。ivories（GitHub id 12606587）负责审批，是 Code Owner。配好后执行：
+在仓库根目录使用 Rust 1.100.0。首次构建需获取锁文件中的依赖，包括固定提交的 BurnCloud Next 0.11。服务器、终端、报表、浏览器和示例共用根目录的 Cargo.toml 与 Cargo.lock。
 
 ```bash
-gh api repos/{owner}/{repo}/codeowners/errors
-```
-
-返回的 `errors` 必须为空。然后再启用上一节的 Code Owner 审批。
-
-### 局限
-
-pull request 的作者可以修改 `.github/workflows/ci.yml`，例如换掉 `uses`，或把 job 改成空的。调用方这份 YAML 挡不住这种修改。`.github/` 已经交给 CODEOWNERS，安全性靠审批账号批准这些改动来兜底。
-
-## 受保护、不能在 pull request 里改的路径
-
-名单来自 `burncloud/ci` 的 `scripts/check-protected-paths.sh`。调用方不传 `protected-paths` 时用这份默认列表。名单匹配的是新增、修改和删除。
-
-| 路径 | 含义 |
-| --- | --- |
-| `.github/` | 工作流和 Actions 配置，包含本仓库的 `ci.yml` |
-| `.cargo/` | cargo 配置 |
-| `vendor/` | 厂商化依赖 |
-| `contracts/` | 契约文件 |
-| `supply-chain/` | `cargo vet` 的审计策略 |
-| `clippy.toml` | Clippy 配置 |
-| `rustfmt.toml` | rustfmt 配置 |
-| `deny.toml` | cargo-deny 配置 |
-| `rust-toolchain` | 旧式工具链文件 |
-| `rust-toolchain.toml` | 钉死的工具链 |
-| `unsafe-crates.txt` | 允许使用 unsafe 的包名 |
-| 删除仓库根 `Cargo.toml` | 不允许拿掉清单 |
-| `Cargo.toml` 的 `lints`、`workspace.lints`、`patch`、`replace` | 用 TOML 解析后比较，内容变化即失败 |
-
-豁免只在调用方和工作流定义仓库都是 `burncloud/ci` 时生效。本仓库改这些路径会失败。
-
-包名、`rust-version`、`publish` 和库代码不在上面的表里，可以在 pull request 中修改。`[lints]` 不行。
-
-## 本地复现
-
-需要 bash、jq、python3，以及 `rust-toolchain.toml` 里的 `1.100.0`（含 `clippy` 和 `rustfmt`）。在仓库根执行：
-
-```bash
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings -W clippy::pedantic -D clippy::allow_attributes_without_reason
 cargo test --locked --workspace --all-targets --all-features
-cargo test --locked --workspace --doc
-RUSTDOCFLAGS='-D warnings' cargo doc --locked --workspace --no-deps --all-features
+cargo test --locked --workspace --all-features --doc
+cargo build --locked --all-features --bins --examples
 ```
 
-供应链三项需要与 `burncloud/ci` 相同的工具版本：cargo-deny 0.22.0、cargo-audit 0.23.0、cargo-vet 0.10.3。本仓库没有 `deny.toml`，deny 要显式指向 `latest` 上的默认文件：
+数据库测试会创建表或测试 schema。不得连接生产库。Unix 环境默认使用本地 PostgreSQL 工具 initdb 和 pg_ctl。请使用普通用户运行测试。测试只在回环地址的临时端口监听，使用随机口令并在用完后停止和清理。也可通过 DATABASE_URL 指定独立测试库。其他平台须指定独立测试库。
 
-```bash
-git clone https://github.com/burncloud/ci.git .burncloud-ci
-git -C .burncloud-ci checkout latest
-cargo deny --config .burncloud-ci/deny.toml --manifest-path Cargo.toml check
-cargo audit
-bash .burncloud-ci/scripts/run-cargo-vet.sh .
-bash .burncloud-ci/scripts/check-unsafe.sh .
-```
+报表程序 `burncloud-reports` 需要 `reports` 功能。终端程序 `burncloud-tui` 依赖 Unix 信号与 `stty`，需要交互式终端。浏览器构建与验收步骤见 [web/README.md](web/README.md)。完整交付包中的启动脚本、接口文档和跨服务验收工具需要单独提供。
 
-`cargo audit` 在没有 `Cargo.lock` 时会失败，所以锁文件必须提交。没有第三方依赖时，`run-cargo-vet.sh` 用临时空策略运行 `cargo vet`，不需要把 `supply-chain/` 提交进仓库。
+## 可选的 v2 客户接口
+
+从本版源码构建后，可在标准输入配置中设置 `"identity_v2": true`，启用带操作号的注册、签发和回执查询。默认关闭。v1 密钥签发仍只接受空对象。启用前请核实身份库写入权限。接口约定、丢失响应处理和双进程复验见交付包 `docs/console-identity-v2.md`。
