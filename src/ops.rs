@@ -7,7 +7,7 @@ mod holds;
 mod query;
 mod reports;
 
-pub(crate) use health::start_monitor;
+pub(crate) use health::{start_monitor, Readiness};
 
 fn invalid() -> ApiError {
     ApiError::new(422, "invalid_input")

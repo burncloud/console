@@ -7,6 +7,28 @@ use std::sync::{Arc, Weak};
 use tokio::time::{interval, timeout, Duration, MissedTickBehavior};
 
 const PERIOD: Duration = Duration::from_secs(30);
+#[derive(Default)]
+pub(crate) struct Readiness(std::sync::Mutex<Option<std::time::Instant>>);
+impl Readiness {
+    pub(crate) fn ready(&self) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|sample| sample.is_some_and(|t| t.elapsed() < PERIOD * 3))
+    }
+    fn record(&self, report: &serde_json::Value, has_offer: bool) {
+        let usable = has_offer
+            && ["wallet", "identity", "relay"]
+                .iter()
+                .all(|name| report[*name] == true)
+            && ["catalog", "ledger"]
+                .iter()
+                .all(|name| report["dependencies"][*name]["database"] == true);
+        if let Ok(mut sample) = self.0.lock() {
+            *sample = usable.then(std::time::Instant::now);
+        }
+    }
+}
+
 const DB_BUDGET: Duration = Duration::from_secs(5);
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS console_health_history (
@@ -78,7 +100,12 @@ async fn poll(state: Weak<State>) {
         let Some(current) = state.upgrade() else {
             break;
         };
-        observe(&current).await;
+        let (report, offers) = tokio::join!(
+            observe(&current),
+            timeout(DB_BUDGET, crate::customer::public_catalog(&current.db))
+        );
+        let priced = matches!(offers, Ok(Ok(ref data)) if data["prices"].as_array().is_some_and(|v|!v.is_empty()));
+        current.readiness.record(&report, priced);
     }
 }
 
@@ -95,6 +122,29 @@ pub(crate) async fn start_monitor(state: &Arc<State>) -> Result<(), ApiError> {
 mod tests {
     use super::*;
     use crate::ops::{isolated_pool, query::read};
+
+    #[test]
+    fn readiness_requires_recent_complete_dependency_and_offer_evidence() {
+        let probe = Readiness::default();
+        let ok = json!({"identity":true,"wallet":true,"relay":true,
+            "dependencies":{"catalog":{"database":true},"ledger":{"database":true}}});
+        assert!(!probe.ready());
+        probe.record(&ok, false);
+        assert!(!probe.ready());
+        probe.record(&ok, true);
+        assert!(probe.ready());
+        *probe.0.lock().unwrap() = std::time::Instant::now().checked_sub(PERIOD * 4);
+        assert!(!probe.ready());
+        probe.record(&ok, true);
+        probe.record(&json!({"relay":true}), true);
+        assert!(!probe.ready());
+        for k in ["wallet", "relay", "identity"] {
+            let mut report = ok.clone();
+            report[k] = json!(false);
+            probe.record(&report, true);
+            assert!(!probe.ready());
+        }
+    }
 
     #[tokio::test]
     async fn monitor_records_initial_probe_and_manual_recovery_without_credentials() {
