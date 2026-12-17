@@ -22,6 +22,12 @@ fn description(r: Region, p: &str) -> (String, String) {
     let w = r.w;
     if let Some(i) = model_page(p) {
         let m = MODELS[i];
+        if !cfg!(feature = "preview") {
+            return (
+                format!("{} · {} | BurnCloud", m.name, w.models),
+                format!("{} · {}. {}", m.name, m.provider, r.description(i)),
+            );
+        }
         return (
             format!("{} · {} | BurnCloud", m.name, w.models),
             format!(
@@ -242,7 +248,7 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
         }
     }
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
-    let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Playground requests are simulated.\n");
+    let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
     public.extend(REGIONS[0].topics().map(|x| x.0.to_owned()));
     public.extend(MODELS.map(super::catalog::Model::slug));

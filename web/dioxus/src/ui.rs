@@ -44,7 +44,12 @@ pub fn initial() -> State {
         gpu: ["8".into(), "24".into()],
         counts: ["1000000".into(), "250000".into()],
         key_name: "Development".into(),
-        db: serde_json::from_str(&bridge("load", "")).unwrap_or_default(),
+        cached: "0".to_owned(),
+        db: if cfg!(feature = "preview") {
+            serde_json::from_str(&bridge("load", "")).unwrap_or_default()
+        } else {
+            crate::catalog::Store::default()
+        },
         classic: opts.contains('p'),
         light: opts.contains('d'),
         green: opts.contains('g'),
@@ -98,7 +103,15 @@ pub fn execute(st: &mut State, r: Region) {
         }
         "route" | "model" => {
             if let Some(id) = args.next() {
-                let Some(index) = MODELS.iter().position(|m| m.id == id) else {
+                let index = if cfg!(feature = "preview") {
+                    MODELS.iter().position(|m| m.id == id)
+                } else {
+                    st.market
+                        .offers
+                        .as_ref()
+                        .and_then(|v| v.iter().position(|m| m.id == id))
+                };
+                let Some(index) = index else {
                     st.open(Popup::Help);
                     return;
                 };
@@ -117,16 +130,25 @@ pub fn execute(st: &mut State, r: Region) {
                     };
                     st.choose_plan(i);
                 }
-                st.model_choice(index);
+                if cfg!(feature = "preview") {
+                    st.model_choice(index);
+                } else {
+                    st.market.current = index;
+                    st.command();
+                }
             }
             if verb == "route" {
-                run(st);
+                run(st, r);
             }
         }
         _ => st.open(Popup::Help),
     }
 }
-pub fn run(st: &mut State) {
+pub fn run(st: &mut State, r: Region) {
+    if !cfg!(feature = "preview") {
+        crate::market::play(st, r);
+        return;
+    }
     st.simulate(1000, 250);
     st.open(Popup::Receipt);
     bridge("scan", "");

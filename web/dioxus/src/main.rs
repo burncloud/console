@@ -3,6 +3,7 @@ mod catalog;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod globe;
 mod live;
+mod market;
 #[cfg(target_arch = "wasm32")]
 use burncloud_console_web::client;
 mod console;

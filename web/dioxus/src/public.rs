@@ -3,6 +3,9 @@ use crate::ui::{active, copy_button, heading, icon, input_button, mark, selector
 use dioxus::prelude::*;
 
 pub fn page(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
+    if !cfg!(feature = "preview") && (p.starts_with("models") || p == "pricing") {
+        return crate::market::page(st, region, view, p);
+    }
     if let Some(i) = model_page(p) {
         return detail(st, region, i);
     }
@@ -97,7 +100,7 @@ fn detail(st: Signal<State>, region: Region, i: usize) -> Element {
       }
     }}
 }
-fn quantity(value: &str) -> Option<u64> {
+pub(crate) fn quantity(value: &str) -> Option<u64> {
     if value.is_empty() || value.len() > 10 || !value.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -148,7 +151,9 @@ fn example(id: &str, list: bool, language: usize) -> String {
     let url = format!("{API}/{path}");
     let body =
         serde_json::json!({"model":id,"messages":[{"role":"user","content":"Hello, BurnCloud"}]});
-    let json = serde_json::to_string_pretty(&body).unwrap_or_default();
+    let json = serde_json::to_string_pretty(&body)
+        .unwrap_or_default()
+        .replace(char::from(39), "\\u0027");
     let method = if list { "GET" } else { "POST" };
     match language {
         1 => {
@@ -179,7 +184,11 @@ fn example(id: &str, list: bool, language: usize) -> String {
 }
 fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool) -> Element {
     let label = region.w;
-    let id = view.model().id;
+    let id = if cfg!(feature = "preview") {
+        view.model().id
+    } else {
+        view.market.current().map_or("MODEL_ID", |m| &m.id)
+    };
     let code = example(id, list, view.language);
     let response = if list {
         serde_json::json!({"data":[{"id":id,"object":"model"}]})
@@ -190,7 +199,7 @@ fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool) -> El
     rsx! {
        div{class:"endpoint",
          code{dir:"ltr",if list{b{"GET"}" /v1/models"}else{b{"POST"}" /v1/chat/completions"}}
-         if !list{{selector(st,region,view.account.model)}}
+         if !list{if cfg!(feature="preview"){{selector(st,region,view.account.model)}}else{{crate::market::select(st,region,view)}}}
        }
        div{class:"snippet",
          div{class:"codebar",div{class:"tabs",dir:"ltr",for (i,lang) in ["cURL","Python","Node.js"].into_iter().enumerate(){
@@ -231,7 +240,7 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
          div{class:"baseurl",code{dir:"ltr","{API}"}{copy_button(st,label.copy,label.copied,API.to_owned())}}
          if p=="docs/errors"{div{class:"errors",for (code,hint) in errors{div{code{dir:"ltr","{code}"}p{"{hint}"}}}}}
          if p=="docs/auth"||p=="docs"{
-             p{"{label.server}"}pre{dir:"ltr","Authorization: Bearer $BURNCLOUD_API_KEY"}
+             if cfg!(feature="preview"){p{"{label.server}"}}else{p{"{label.auth} · {label.keys}"}}pre{dir:"ltr","Authorization: Bearer $BURNCLOUD_API_KEY"}
              if p=="docs/auth"{a{class:"outline",href:region.href("console/keys"),"{label.keys}"}}
          }
          if p=="docs"||p=="docs/models"{
@@ -239,7 +248,7 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
          }
          if p=="docs"||p=="docs/chat"{p{"{label.chat_help}"}}
          if matches!(p,"docs"|"docs/models"|"docs/chat"){{sample(st,region,view,p=="docs/models")}}
-         div{class:"actions",a{class:"primary",href:region.href("console/play"),"{label.play}"}a{class:"link",href:region.href("docs/errors"),"{label.errors}"}}
+         div{class:"actions",a{class:"primary",href:view.market.current().map_or_else(||region.href("console/play"),|m|crate::market::link(region,"console/play",&m.id)),"{label.play}"}a{class:"link",href:region.href("docs/errors"),"{label.errors}"}}
        }
       }
     }}

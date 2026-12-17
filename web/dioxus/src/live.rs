@@ -29,14 +29,14 @@ enum Change {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn send(op: Request) -> Option<(u16, String)> {
+pub(crate) async fn send(op: Request) -> Option<(u16, String)> {
     let controller = web_sys::AbortController::new().ok()?;
     let request = crate::network::prepare(&op, false, false, &controller).ok()?;
     drop(op);
     crate::network::fetch(&request, controller).await.ok()
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn send(_: Request) -> std::future::Ready<Option<(u16, String)>> {
+pub(crate) fn send(_: Request) -> std::future::Ready<Option<(u16, String)>> {
     std::future::ready(None)
 }
 
@@ -187,6 +187,13 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     use_effect(move || {
         if path.starts_with("console") {
             load(session, r, &path);
+        }
+    });
+    let mut site = st;
+    use_effect(move || {
+        let signed = session.read().api.account().is_some();
+        if signed != site.peek().market.signed {
+            site.write().market.signed = signed;
         }
     });
     let state = session.read();
