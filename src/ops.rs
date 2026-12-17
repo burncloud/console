@@ -236,6 +236,9 @@ pub(crate) async fn dispatch(
     query: &str,
     body: &[u8],
 ) -> ApiResult {
+    if path == "/access" && method == "GET" && body.is_empty() && query.is_empty() {
+        return Ok(json!({"profile":crate::access::profile(state,actor).await?}));
+    }
     crate::access::authorize(state, actor, method, path).await?;
     if matches!(path, "/credits" | "/holds/settle" | "/holds/release")
         && state.funding != crate::Funding::LegacyDirect

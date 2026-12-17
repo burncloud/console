@@ -280,32 +280,31 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
         "current-password"
     };
     let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
+    let submit = move || {
+        if session.read().waiting {
+            return;
+        }
+        let Some((username, password)) = crate::ui::credentials() else {
+            return;
+        };
+        let action = if signup {
+            Action::Register { username, password }
+        } else {
+            Action::Login { username, password }
+        };
+        start(session, r, vec![action], Some("console"));
+    };
     rsx! {
       section{class:"auth",
        div{class:"auth-art",img{id:"computer",src:image,alt:"BurnCloud"}}
        div{class:"auth-panel",
         div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
-        form{id:"auth",method:"post",onsubmit:move |ev|{
-            ev.prevent_default();
-            let values=ev.values();
-            let field=|k:&str|values.get(k).and_then(|v|v.first()).cloned().unwrap_or_default();
-            let username=field("username");
-            let password=field("password");
-            #[cfg(target_arch="wasm32")]
-            {
-                use wasm_bindgen::JsCast;
-                if let Some(input)=web_sys::window().and_then(|w|w.document()).and_then(|d|d.get_element_by_id("password")).and_then(|e|e.dyn_into::<web_sys::HtmlInputElement>().ok()){
-                    input.set_value("");
-                }
-            }
-            let action=if signup{Action::Register{username,password}}else{Action::Login{username,password}};
-            start(session,r,vec![action],Some("console"));
-        },
-          label{"{label.username}" input{name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"3–96 · a–z A–Z 0–9 _ - @ ."}}
+        div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
+          label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"3–96 · a–z A–Z 0–9 _ - @ ."}}
           label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"10–256 B"}}
           div{id:"hint",role:"status","{prompt}"}
-          button{r#type:"submit",class:"primary",disabled,if signup{"{label.register}"}else{"{label.login}"}}
+          button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
        }
       }

@@ -35,6 +35,9 @@ fn browser() -> Element {
         }
         (locale, route)
     });
+    if route == "ops" && !cfg!(feature = "preview") {
+        return rsx! {crate::operator::Desk{locale}};
+    }
     rsx! {crate::screen::App{locale,route}}
 }
 pub fn initial() -> State {
@@ -202,4 +205,28 @@ pub fn plan_buttons(mut st: Signal<State>, r: Region, selected: usize) -> Elemen
        button{"aria-pressed":(selected==i).to_string(),onclick:move |_|st.write().choose_plan(i),{icon(key,"new-only")}{r.plan(i)}span{class:"touch-details","{more}"}}
       }
     }}
+}
+
+/// Read once at the point of submission. These values never enter URL or reactive state.
+#[cfg(target_arch = "wasm32")]
+pub fn credentials() -> Option<(String, String)> {
+    use wasm_bindgen::JsCast;
+    let doc = web_sys::window()?.document()?;
+    let input = |id| {
+        doc.get_element_by_id(id)?
+            .dyn_into::<web_sys::HtmlInputElement>()
+            .ok()
+    };
+    let name = input("username")?;
+    let password = input("password")?;
+    if !name.report_validity() || !password.report_validity() {
+        return None;
+    }
+    let pair = (name.value(), password.value());
+    password.set_value("");
+    Some(pair)
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn credentials() -> Option<(String, String)> {
+    None
 }

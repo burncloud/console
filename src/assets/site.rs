@@ -18,7 +18,12 @@ fn kind(name: &str) -> Option<&'static str> {
     }) {
         return None;
     }
-    if name == "index.html" || name.ends_with("/index.html") || name == "404.html" {
+    if name == "ops.html"
+        || name.ends_with("/ops.html")
+        || name == "index.html"
+        || name.ends_with("/index.html")
+        || name == "404.html"
+    {
         return Some("text/html; charset=utf-8");
     }
     match name {
@@ -122,18 +127,35 @@ impl Site {
         Ok(Self(files))
     }
 
-    pub(super) fn get(&self, path: &str) -> Option<Response> {
+    pub(super) fn get(&self, path: &str, ops: bool) -> Option<Response> {
         if !path.starts_with('/')
             || path.contains("//")
             || path.len() > 256
-            || ["/console/v1", "/console/v2", "/ops", "/v1"]
+            || ["/console/v1", "/console/v2", "/ops/v1", "/v1"]
                 .iter()
                 .any(|p| path.starts_with(p))
         {
             return None;
         }
         let index = format!("{}/index.html", path.trim_end_matches('/'));
-        let (mime, bytes) = self.0.get(path).or_else(|| self.0.get(&index))?;
+        let clean = path.trim_end_matches('/');
+        let operator = clean.ends_with("/ops");
+        if path.ends_with("/ops.html") || (operator && !ops) {
+            return None;
+        }
+        let (mime, bytes) = if ops && operator {
+            self.0.get(&format!("{clean}.html"))?
+        } else {
+            let entry = self.0.get(path).or_else(|| self.0.get(&index))?;
+            if ops
+                && (entry.0.starts_with("text/html")
+                    || entry.0.starts_with("text/plain")
+                    || entry.0.starts_with("application/xml"))
+            {
+                return None;
+            }
+            entry
+        };
         let mut res = Response::new(bytes.clone().into());
         res.headers_mut()
             .insert("content-type", HeaderValue::from_static(mime));
@@ -174,8 +196,16 @@ mod tests {
             site.0
                 .insert(key.into(), ("text/html; charset=utf-8", Bytes::new()));
         }
+        site.0.insert(
+            "/ops.html".into(),
+            ("text/html; charset=utf-8", Bytes::new()),
+        );
+        assert!(site.get("/ops/", true).is_some());
+        assert!(site.get("/ops.html", false).is_none());
+        assert!(site.get("/ops.html", true).is_none());
+        assert!(site.get("/", true).is_none());
         for p in ["/", "/zh-cn/console/play", "/zh-cn/console/play/"] {
-            let reply = site.get(p).unwrap();
+            let reply = site.get(p, false).unwrap();
             assert_eq!(reply.headers()["referrer-policy"], "same-origin");
         }
         for p in [
@@ -185,7 +215,7 @@ mod tests {
             "/../",
             "/pkg/other.js",
         ] {
-            assert!(site.get(p).is_none());
+            assert!(site.get(p, false).is_none());
         }
     }
 }

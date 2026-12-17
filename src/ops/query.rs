@@ -95,6 +95,7 @@ pub(super) async fn read(state: &State, path: &str, query: &str) -> ApiResult {
         "/accounts" => rows(&state.db, ACCOUNTS, "accounts", query).await,
         "/keys" => rows(&state.identity, KEYS, "keys", query).await,
         "/catalog" => rows(&state.db, CATALOG, "catalog", query).await,
+        "/price-reviews" if query.is_empty() => state.admin("price-reviews", json!({})).await,
         "/prices" => rows(&state.db, PRICES, "prices", query).await,
         "/ledger" => rows(&state.db, LEDGER, "ledger", query).await,
         "/audit" => rows(&state.db, AUDIT, "audit", query).await,
