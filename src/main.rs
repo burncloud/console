@@ -73,6 +73,7 @@ struct State {
     port: u16,
     bearer: Arc<str>,
     mutation: Arc<Mutex<()>>,
+    readiness: Arc<ops::Readiness>,
 }
 
 #[cfg(test)]
@@ -88,6 +89,7 @@ fn test_state(db: PgPool, ops: bool) -> State {
         port: 0,
         bearer: "".into(),
         mutation: Arc::default(),
+        readiness: Arc::default(),
     }
 }
 
@@ -243,6 +245,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         port: config.relay_port,
         bearer: config.admin_token.into(),
         mutation: Arc::default(),
+        readiness: Arc::default(),
     };
     session::migrate(&customer, &config.ops_password)
         .await
@@ -278,6 +281,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         port: customer.port,
         bearer: customer.bearer.clone(),
         mutation: customer.mutation.clone(),
+        readiness: customer.readiness.clone(),
     };
     let ops = Arc::new(ops);
     ops::start_monitor(&ops)

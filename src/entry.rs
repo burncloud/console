@@ -439,6 +439,12 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
             return Ok(page);
         }
     }
+    if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
+        if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {
+            return Ok(data(&json!({"ready":true})));
+        }
+        return Err(error(503, "not_ready"));
+    }
     let csrf = check(&req, &state.origin)?;
     if !state.ops
         && req.method == "GET"

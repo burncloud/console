@@ -1,6 +1,52 @@
 # BurnCloud Console
 
-这个版本提供客户与运营 HTTPS API，保留原有的 Rust 页面状态、键位、金额与时区库。客户前端仅采用 Ratzilla。源码、键盘操作与独立构建步骤见 web/README.md。未提供经浏览器验收的 WASM 成品。
+默认站点使用 [Dioxus Web](web/README.md)。Rust HTTPS 服务同时提供客户站点与独立运营站点。模型目录、售价、账户、密钥、推理、用量和资金审批连接到 Router 与 PostgreSQL。界面代码在 `web/dioxus`，`next` 只提供契约。旧终端界面可以单独构建。
+
+## 部署客户服务
+
+在新的发行目录执行下列命令。使用 Rust 1.100.0、`wasm32-unknown-unknown` 目标和 `wasm-bindgen-cli 0.2.130`。页面检查需要 Python 3 和 lxml。首次构建需要访问锁文件中的依赖。
+
+```bash
+cargo build --locked --release --bin burncloud-console
+cargo run --locked --bin burncloud-console-build -- .
+(cd web/dioxus && python3 verify.py)
+./target/release/burncloud-console < /run/secrets/console.json
+```
+
+1. 先在独立环境验证迁移和数据库恢复。用配套的 Router 执行 `relay-migrate <路由配置文件>`，再执行 `relay-server <路由配置文件>`。限制 Router 为本机访问。将 Console 的账本库、身份库与 Router 的相应数据库和 schema 对齐。Console 启动时还会执行自己的迁移。
+2. 在 Router 端配置可用渠道、真实上游、模型目录与生效的 USD 售价。使用 `[upstream]` 的 `require_key_files = true` 和各渠道的 `key_file`。只让服务账户读取密钥文件。清理示例配置中的测试上游。管理令牌应与 Router 配置的 SHA-256 摘要相符。
+3. 将下列占位值替换为部署环境的私有值。配置通过标准输入传入。新库首次启动创建 `admin`，之后启动会校验其口令。运营人员使用独立身份和不同口令。配置需要列出所有应继续保留的命名运营人员，移除人员会停用对应身份。两个测试入账开关保持关闭。
+4. 配置 HTTPS 入口并启动 Console。发布时将二进制、完整的 `web/dioxus/dist` 目录和配置作为同一版本切换。服务在启动时载入页面，更新文件后需要重启。保留上一版制品并先验证数据库兼容性，再执行版本回退。
+
+```json
+{
+  "customer_origin": "https://www.burncloud.com",
+  "customer_port": 18443,
+  "ops_port": 18444,
+  "relay_port": 18080,
+  "web_dist": "/srv/burncloud/release/web/dioxus/dist",
+  "certificate": "/run/secrets/internal-cert.der",
+  "private_key": "/run/secrets/internal-key.pk8",
+  "database": "<wallet PostgreSQL URL>",
+  "identity": "<identity PostgreSQL URL>",
+  "admin_token": "<Router admin token>",
+  "ops_password": "<owner password>",
+  "operators": [
+    {"username": "ops.finance", "password": "<independent password>", "profile": "finance"}
+  ],
+  "identity_v2": true,
+  "direct_funding_for_tests": false,
+  "allow_test_payment_credits": false
+}
+```
+
+### 入口与验收
+
+- 两个服务都监听 `127.0.0.1`。示例中的端口和域名仅用于说明。证书为 DER，私钥为 PKCS#8 DER。客户反向代理应校验回源证书和名称，保留客户的 Host、Origin、路径和查询串。配置中使用小写 HTTPS 来源，省去默认端口 443 和结尾斜线。只代理客户端口。外部域名变化时也要调整静态发布器的 canonical 地址。
+- 运营入口为 `https://localhost:18444/ops/`。运营人员从受控环境访问，例如使用同端口的私有隧道。证书需要覆盖 localhost。限制访问权限，禁止将运营端、数据库或 Router 管理端口映射到客户站点。
+- 在入口限制登录、注册频率和并发数。禁止缓存会话、密钥、账本、运营页面及 API 回复。不要记录 Authorization、Cookie、请求正文和响应正文。对长响应保留足够的读取时间，关闭流式响应缓冲。Console 限制单连接处理时间为 120 秒。
+- 对客户域名发起 `GET /readyz`，使用配置的 Host。服务每 30 秒检查一次依赖。页面未装载、样本超过 90 秒、数据库或 Router 不可用、没有已上架且具有生效售价的模型时，返回 503。就绪时仅返回 `{"ready":true}`。探针不会调用付费模型。
+- 在目标环境用两个隔离客户账户验证注册、登录、发钥、跨账户拒绝、注销和撤销。先核对凭证，再分别由两人发起和复核入账。用获准的小额预算运行一次指定模型，对照请求号、上游用量、计价、冻结释放与账本。出现超时先查流水。核实价格、透支政策、账单和备份恢复后再放量。
 
 ## 配合完整交付包使用
 
