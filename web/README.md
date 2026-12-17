@@ -1,8 +1,64 @@
-# BurnCloud Ratzilla 客户端
+# BurnCloud Web
 
-桌面浏览器界面只使用 Ratzilla 0.3.0 的 DomBackend。初始语言跟随浏览器。账户、账单、密钥、模型售价和路由偏好均通过同源 /console/v1 请求。客户界面没有运营凭证。无外部脚本、字体或遥测。
+## 默认客户站点
 
-## 构建
+`web/dioxus` 使用 Dioxus 0.6.3。原生程序用 Dioxus SSR 生成静态页面，浏览器加载同一套 Rust 组件和 WASM。首页地球、地形、轨迹与像素字标由 `src/globe` 使用 Rust 和 Canvas 2D 绘制。`world/preferences.js` 处理首次打开时的地区、外观和旧链接，`world/start.js` 负责加载 WASM、帧调度及浏览器能力。界面只使用 Dioxus。字体、品牌和地图资源均随站点提供。
+
+所有改动在 Console 的 `web/` 内。`next` 保持现有契约和装配职责。`web/core` 提供现有客户协议，`web/src/network.rs` 是两个构建入口共享的同源传输。运营入口仍由原来的独立主机提供。
+
+### 构建
+
+在仓库根目录使用 Rust 1.100.0、`wasm32-unknown-unknown` 和 `wasm-bindgen-cli 0.2.130`。首次构建需要下载根包和 `web/dioxus` 各自锁定的依赖。构建前移走相应的旧产物目录。构建失败时不会发布半成品。
+
+```bash
+cargo run --locked --bin burncloud-console-build -- .
+cargo run --locked --bin burncloud-console-build -- --preview .
+```
+
+| 构建 | 输出 | 账户行为 |
+| --- | --- | --- |
+| 默认或 `--web .` | `web/dioxus/dist/` | 客户端只请求同源 `/console/v1/`，使用用户名和密码。请求失败时显示错误 |
+| `--preview .` | `web/dioxus/preview-dist/` | 本机演示账户、演示验证码和示例费用，无邮件发送或真实账户操作 |
+
+使用 HTTPS 从站点根路径提供整个输出目录。允许目录索引文件、正确的 `application/wasm` 类型和本站模块加载。在静态文件规则前，将 `/console/v1/` 交给现有客户服务，保持主机名、来源和安全 Cookie 语义。不要在此主机代理 `/ops/`。保留原服务对客户 API 的来源校验。旧版五文件加载器不适合多路由站点。正式域名的 canonical、站点地图和分享地址统一由 `src/publish.rs` 中的 `BASE` 指定。
+
+公开目录和估价使用示例价格，首页和 Playground 仅模拟调用。登录后显示服务返回的账户、余额、用量、分录、有效报价、密钥和路由偏好。创建密钥和改变路由偏好需要确认，禁用或吊销密钥需要输入前缀。密钥明文只保留在当前页面，隐藏标签页或 60 秒后清除。生产部署前应在实际 HTTPS 同源环境验收账户流程、Cookie、CSRF 和报价。预览版不能用于此项验收。
+
+### 地区、主题与路由
+
+首次从外部进入 `/` 时，优先使用已保存的手动选择，再按浏览器语言顺序匹配。无匹配语言时使用浏览器时区，最终回退至英文。选择“自动”清除语言偏好。明确的语言 URL 和站内跳转保留原页面。语言选择不读取定位权限或查询 IP，地球线路不改变请求路由。
+
+英语使用 `/`，注册为 `/register/`。简体中文和繁體中文使用 `/zh-cn/`、`/zh-tw/`，分别提供独立的注册路径。`src/regions.json` 按选择器顺序定义全部 18 种语言、坐标和文字方向所需语言代码。阿拉伯语与波斯语使用 RTL。每种语言有 18 个公开页面和 7 个禁止索引的账户页面。兼容 `/zh/`、`/docs/start/` 和旧式 `?lang=zh#/docs/models` 链接。
+
+默认外观为无外框现代版。右上角按钮切换到磷光终端，初始为琥珀色。所有路由共用主题、语言菜单和导航。
+
+### 验证
+
+```bash
+cargo fmt --all --check
+cargo clippy --locked --all-features --all-targets -- -D warnings -D clippy::pedantic
+cargo test --locked --all-features
+cargo check --locked --lib --target wasm32-unknown-unknown
+cd web/dioxus
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings -D clippy::pedantic
+cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings -D clippy::pedantic
+cargo test --locked
+cargo test --locked --features preview
+node --test preferences.test.cjs
+python3 verify.py
+python3 verify.py --preview
+```
+
+仓库数据库测试使用隔离的 PostgreSQL。最后两项使用 Python 3 和 lxml，要求先构建相应站点。检查范围包含全部本地化页面、注册入口、内部链接、备用语言链接、SEO 元数据、重定向和两种构建的表单隔离。Node 仅用于测试浏览器偏好匹配。
+
+---
+
+## 兼容入口与运营后台
+
+旧版桌面浏览器界面只使用 Ratzilla 0.3.0 的 DomBackend。初始语言跟随浏览器。账户、账单、密钥、模型售价和路由偏好均通过同源 /console/v1 请求。客户界面没有运营凭证。无外部脚本、字体或遥测。
+
+### 构建
 
 在本仓库根目录执行以下命令。工具链为 Rust 1.100.0、wasm32-unknown-unknown 标准库和 wasm-bindgen CLI 0.2.130。浏览器与原生目标共用仓库根目录的 `Cargo.lock`。独立仓库首次离线构建前，须先联网执行 `cargo fetch --locked`，或准备包含 Git 依赖的离线源。
 
@@ -16,7 +72,7 @@ cargo run --locked --bin burncloud-console-build -- --console .
 
 构建器运行 Cargo 和 wasm-bindgen，生成 web/dist 下的五个本地文件。只有模块构建和绑定均成功后才会发布该目录。若目标目录已存在，请先将旧版本移出。在配套交付包根目录执行 `./console web` 可使用原有预编译服务加载上述资源。若同时需要构建服务与网页，请在生成 `web/dist` 之前改用 `./burncloud console-web`。此命令要求选定的 Rust 工具链已安装 WASM 标准库，且 PATH 中的 wasm-bindgen 版本匹配。启动后使用终端打印的客户 HTTPS 地址及证书。客户入口为 /console/，运营入口为另一独立 HTTPS 主机上的 /ops/。两者均不能通过 file 协议打开。请只用本地临时账号，按 Ctrl+C 停止。测试中的数据库、证书和口令均为临时数据。
 
-## 桌面操作
+### 桌面操作
 
 | 位置 | 操作 |
 |---|---|
@@ -30,14 +86,14 @@ cargo run --locked --bin burncloud-console-build -- --console .
 
 余额及明细使用整数纳美元。摘要展示六位小数并向零截断。小于百万分之一美元的非零扣款可能显示成零，核账以 API 原始值为准。不要在共享环境复制密钥，剪贴板由操作系统管理。自动刷新仅用于首页余额，后台刷新请求不续期。客户端在 30 分钟无用户交互后尝试注销。服务端会话过期和撤销检查始终生效。密钥写请求失败后请刷新核对，不会自动重发。
 
-## 验收范围
+### 验收范围
 
 core 用于 HTTP 契约与反序列化，flow 用于控制器、双语排版和点击区域，build 用于本地构建与加载。core 和 flow 分别使用根库的 client 与 flow 模块运行原生测试。build 使用根包二进制目标。这些测试无法确认 WASM 能否编译、浏览器键盘和剪贴板权限、实际 CJK 列对齐、HTTPS 加载和浏览器端端到端流程。
 
 浏览器验收须另测 Chrome、Firefox 和 Edge 的缩放、调整窗口、语言切换、粘贴和键盘操作，使用两个客户验证跨标签会话变更，核对三段用量、输入缓存和收费，确认密钥在隐藏或超时后消失。只使用测试账户。不得把含密钥或密码的页面写入截图或日志。
 
 
-## 运营端 Ratzilla 桌面界面
+### 运营端 Ratzilla 桌面界面
 
 同一个编译包在两个不同的 HTTPS 主机上分别提供资源。客户站点只挂载 /console/，运营站点只挂载 /ops/。运营页面独立处理输入、会话和请求，仅允许本域运营接口。界面为中文，采用键盘操作。该页面与客户页面目前只能验证原生控制器和接口，尚缺浏览器实测。
 
@@ -53,7 +109,7 @@ core 用于 HTTP 契约与反序列化，flow 用于控制器、双语排版和�
 - 当状态为 uncertain 时，先核对原审批记录、独立凭据和客户账本。确认具备恢复条件后在审批页按 U。重新核对客户、申请人、原复核人、金额、操作方向和请求号，再输入原凭据编号和审批单号。恢复会检查账务记录，原单尚未执行且权限仍有效时可能按原申请执行。仍有疑问请按 Esc 取消。
 - 充值申请、未确认用量的人工处理、客户管理和价格审核仍使用运营 SDK 或 API。客户页面不提供资金操作入口。
 
-## 运营端原生 Rust 接口
+### 运营端原生 Rust 接口
 
 web/core 的 operations 模块仅在非 WASM 目标编译。客户浏览器只请求 /console/v1。运营程序需要独立的 HTTPS 连接、Cookie 和 CSRF 证明。客户端无网关管理员令牌，不接受任意外部路径。Transport 由调用者实现，须锁定运营域、验证 TLS、禁止重定向和写入重试。明文口令与会话不能写入日志。
 
