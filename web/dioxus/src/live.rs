@@ -1,6 +1,7 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
 mod chat;
 pub(crate) mod identity;
+mod labels;
 mod usage;
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now};

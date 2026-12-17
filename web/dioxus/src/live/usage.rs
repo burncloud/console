@@ -80,11 +80,7 @@ pub(super) fn controls(
 pub(super) fn export(session: Signal<Session>, r: Region, s: &Session) -> Element {
     let w = r.w;
     let partial = s.api.has_prev() || s.api.has_next();
-    let page = if r.code.starts_with("zh") {
-        "仅本页"
-    } else {
-        "current page"
-    };
+    let page = super::labels::labels(r).page;
     rsx! {
         button{id:"export-ledger",class:"outline",disabled:s.waiting||s.api.ledger().is_empty(),
             onclick:move|_|{bridge("csv",&csv(session.read().api.ledger()));},
@@ -93,11 +89,8 @@ pub(super) fn export(session: Signal<Session>, r: Region, s: &Session) -> Elemen
     }
 }
 pub(super) fn accuracy(r: Region, estimated: Option<u64>, unknown: u64) -> Element {
-    let (e, u) = if r.code.starts_with("zh") {
-        ("估算请求", "缺少计量")
-    } else {
-        ("Estimated requests", "Unmetered requests")
-    };
+    let lang = super::labels::labels(r);
+    let (e, u) = (lang.estimated, lang.unknown);
     rsx! {
         if let Some(n)=estimated{div{span{"{e}"}b{"{n}"}}}
         div{span{"{u}"}b{"{unknown}"}}
