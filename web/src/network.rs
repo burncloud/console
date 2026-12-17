@@ -53,7 +53,11 @@ pub(crate) async fn fetch(
     let deadline = Closure::<dyn FnMut()>::own_aborting(move || controller.abort());
     let handle = window.set_timeout_with_callback_and_timeout_and_arguments_0(
         deadline.as_ref().unchecked_ref(),
-        20_000,
+        if request.url().ends_with("/console/v1/play") {
+            90_000
+        } else {
+            20_000
+        },
     )?;
     let response = async {
         let reply = JsFuture::from(window.fetch_with_request(request))

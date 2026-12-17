@@ -261,6 +261,7 @@ async fn pending(
         | "/holds/release"
         | "/price-reviews/confirm"
         | "/price-reviews/reject"
+        | "/play"
         | "/settings/customer-type" => &path[1..],
         _ => return Err(error(404, "not_found")),
     };
@@ -353,7 +354,7 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
         return attach(me(&user, &csrf), name, &token);
     }
     let token = old.ok_or_else(|| error(401, "unauthorized"))?;
-    let _permit = if !v2 && (write || state.ops) {
+    let _permit = if !v2 && (write || state.ops) && (state.ops || path != "/play") {
         Some(state.mutation.lock().await)
     } else {
         None
@@ -402,6 +403,36 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let (req, body) = request.into_parts();
     let path = req.uri.path();
+    if !state.ops && path.starts_with("/v1/") {
+        check_host(&req, &state.origin)?;
+        let endpoint = crate::inference::Endpoint::route(&req.method, path)
+            .ok_or_else(|| error(404, "not_found"))?;
+        if req.uri.query().is_some()
+            || single(&req.headers, "origin")?.is_some_and(|v| v != state.origin)
+            || !matches!(
+                single(&req.headers, "sec-fetch-site")?,
+                None | Some("same-origin" | "none")
+            )
+        {
+            return Err(error(403, "invalid_origin"));
+        }
+        if req.method == "POST"
+            && !single(&req.headers, "content-type")?.is_some_and(|v| {
+                v.split(';')
+                    .next()
+                    .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+            })
+        {
+            return Err(error(415, "json_required"));
+        }
+        let authorization = single(&req.headers, "authorization")?;
+        let bytes =
+            tokio::time::timeout(Duration::from_secs(10), to_bytes(Body::new(body), 2 << 20))
+                .await
+                .map_err(|_| error(408, "read_timeout"))?
+                .map_err(|_| error(413, "too_large"))?;
+        return crate::inference::api(state, endpoint, authorization, bytes).await;
+    }
     if !state.ops && req.method == "GET" {
         check_host(&req, &state.origin)?;
         if let Some(page) = state.assets.page(path) {

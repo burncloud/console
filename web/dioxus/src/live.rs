@@ -1,5 +1,5 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
-//! The playground is deliberately local even in a live build.
+mod chat;
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now};
 use burncloud_console_web::{
@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 #[derive(Default)]
 struct Session {
     api: Client,
+    chat: chat::Chat,
     waiting: bool,
     error: Option<Fault>,
     pending: Option<Change>,
@@ -138,7 +139,11 @@ fn start(
             }
         }
         if let Some(dest) = next {
-            go(r, dest);
+            if dest == "console" && crate::market::query("model").is_some() {
+                bridge("go", &resume(r, "console/play"));
+            } else {
+                go(r, dest);
+            }
         }
         session.write().waiting = false;
     });
@@ -155,7 +160,7 @@ fn load(session: Signal<Session>, r: Region, slug: &str) {
     match slug {
         "console/keys" => actions.push(Action::Keys(0)),
         "console/profile" => actions.push(Action::Preference),
-        "console/play" => {}
+        "console/play" => actions.extend([Action::Balance, Action::Preference]),
         _ => {
             actions.push(Action::Balance);
             if let Some(offset) = offset {
@@ -213,8 +218,8 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         return rsx! {section{class:"page",{heading(label.console,"CONTROL ROOM")}
           p{role:"status","{prompt}"}
           div{class:"actions",
-           a{class:"primary",href:r.href("login"),"{label.login}"}
-           a{class:"link",href:r.href("register"),"{label.register}"}
+           a{class:"primary",href:resume(r,"login"),"{label.login}"}
+           a{class:"link",href:resume(r,"register"),"{label.register}"}
            a{class:"link",href:r.href(&route),"{label.refresh}"}
           }
         }};
@@ -222,7 +227,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     let body = match route.as_str() {
         "console/keys" => keys(session, r, &state),
         "console/profile" => settings(session, r, &state),
-        "console/play" => crate::console::play(st, r, &st.read()),
+        "console/play" => chat::view(session, st, r, &state),
         _ => statement(session, r, &state, route == "console"),
     };
     rsx! {
@@ -245,6 +250,21 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     }
 }
 
+fn resume(r: Region, dest: &str) -> String {
+    if let Some(id) = crate::market::query("model") {
+        let mut url = crate::market::link(r, dest, &id);
+        if let Some(policy) =
+            crate::market::query("plan").filter(|v| crate::catalog::PLANS.contains(&v.as_str()))
+        {
+            url.push_str("&plan=");
+            url.push_str(&policy);
+        }
+        url
+    } else {
+        r.href(dest)
+    }
+}
+
 fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt: &str) -> Element {
     let label = r.w;
     let image = if !view.classic {
@@ -264,7 +284,7 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
       section{class:"auth",
        div{class:"auth-art",img{id:"computer",src:image,alt:"BurnCloud"}}
        div{class:"auth-panel",
-        div{class:"tabs",a{href:r.href("login"),"aria-current":active(!signup),"{label.login}"}a{href:r.href("register"),"aria-current":active(signup),"{label.register}"}}
+        div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
         form{id:"auth",method:"post",onsubmit:move |ev|{
             ev.prevent_default();
