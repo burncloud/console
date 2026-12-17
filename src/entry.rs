@@ -433,9 +433,9 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
                 .map_err(|_| error(413, "too_large"))?;
         return crate::inference::api(state, endpoint, authorization, bytes).await;
     }
-    if !state.ops && req.method == "GET" {
+    if req.method == "GET" {
         check_host(&req, &state.origin)?;
-        if let Some(page) = state.assets.page(path) {
+        if let Some(page) = state.assets.page(path, state.ops) {
             return Ok(page);
         }
     }

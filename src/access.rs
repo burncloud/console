@@ -127,7 +127,7 @@ fn permitted(profile: &str, method: &str, path: &str) -> bool {
         ("GET", "/accounts") => owner || audit || support || finance,
         ("GET", "/keys") => owner || audit || support,
         ("GET", "/ledger" | "/holds" | "/holds/waiting" | "/stats") => owner || audit || finance,
-        ("POST", "/reports/official") | ("GET", "/prices" | "/catalog") => {
+        ("POST", "/reports/official") | ("GET", "/prices" | "/catalog" | "/price-reviews") => {
             owner || audit || catalog
         }
         ("POST", "/accounts/status" | "/keys/limits" | "/keys/disable" | "/keys/revoke") => {
@@ -146,6 +146,14 @@ pub(crate) async fn authorize(
     method: &str,
     path: &str,
 ) -> Result<(), ApiError> {
+    if permitted(&profile(state, actor).await?, method, path) {
+        Ok(())
+    } else {
+        Err(ApiError::new(403, "forbidden"))
+    }
+}
+
+pub(crate) async fn profile(state: &State, actor: &Actor) -> Result<String, ApiError> {
     let denied = ApiError::new(403, "forbidden");
     if !state.ops || actor.role != "admin" {
         return Err(denied);
@@ -158,11 +166,7 @@ pub(crate) async fn authorize(
     .bind(&actor.username)
     .fetch_optional(&state.db)
     .await?;
-    if profile.is_some_and(|value| permitted(&value, method, path)) {
-        Ok(())
-    } else {
-        Err(denied)
-    }
+    profile.ok_or(denied)
 }
 
 type Row = (String, String, String, bool, i64);

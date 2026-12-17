@@ -4,6 +4,7 @@ mod catalog;
 mod globe;
 mod live;
 mod market;
+mod operator;
 #[cfg(target_arch = "wasm32")]
 use burncloud_console_web::client;
 mod console;

@@ -144,7 +144,7 @@ fn schema(r: Region, p: &str, url: &str, title: &str, desc: &str) -> String {
 fn metadata(r: Region, p: &str) -> Element {
     let (title, desc) = description(r, p);
     let url = format!("{BASE}{}", r.href(p));
-    let private = PRIVATE.contains(&p);
+    let private = p == "ops" || PRIVATE.contains(&p);
     let rule = if private {
         "noindex,nofollow,noarchive"
     } else {
@@ -205,7 +205,7 @@ fn document(index: usize, p: &str) -> Element {
          }
          body{"data-page":section,
             div{id:"main","data-region":index.to_string(),"data-route":p,
-               if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
+               if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }
             noscript{
@@ -219,7 +219,13 @@ fn document(index: usize, p: &str) -> Element {
     }
 }
 fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<()> {
-    let dir = out.join(route.trim_matches('/'));
+    let mut dir = out.join(route.trim_matches('/'));
+    let file = if route.ends_with("/ops/") {
+        dir.pop();
+        "ops.html"
+    } else {
+        "index.html"
+    };
     fs::create_dir_all(&dir)?;
     let markup = dioxus_ssr::render_element(view);
     let system = if r.code.starts_with("zh") || matches!(r.code, "ja" | "ko") {
@@ -233,7 +239,7 @@ fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<(
     let code = r.code;
     let city = r.city;
     let geo = r.position;
-    fs::write(dir.join("index.html"),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
+    fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
 }
 fn alias(out: &Path, p: &str, dest: &str) -> io::Result<()> {
     let view = rsx! {head{meta{charset:"utf-8"}meta{name:"robots",content:"noindex,follow"}link{rel:"canonical",href:"{BASE}{dest}"}meta{http_equiv:"refresh",content:"0;url={dest}"}title{"BurnCloud"}}body{a{href:dest,"BurnCloud"}}};
@@ -269,6 +275,9 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
             }
             xml.push_str("</url>\n");
             writeln!(guide, "- [{title}]({url}) — {desc}").map_err(io::Error::other)?;
+        }
+        if !cfg!(feature = "preview") {
+            write_page(out, &r.href("ops"), r, document(i, "ops"))?;
         }
         for p in PRIVATE {
             write_page(out, &r.href(p), r, document(i, p))?;
