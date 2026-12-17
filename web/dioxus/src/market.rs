@@ -97,7 +97,7 @@ fn encode(id: &str) -> String {
     out
 }
 pub fn link(r: Region, dest: &str, model: &str) -> String {
-    format!("{}?model={}", r.href(dest), encode(model))
+    r.with_query(dest, &format!("model={}", encode(model)))
 }
 impl Market {
     pub fn current(&self) -> Option<&Offer> {
@@ -254,8 +254,8 @@ fn card(mut st: Signal<State>, r: Region, s: &State, m: &Offer) -> Element {
     rsx! {article{class:"model-card",
         div{class:"card-title",
           if let Some(i)=known{{mark(i)}}else{{icon("models","")}}
-          h2{dir:"ltr",style:"overflow-wrap:anywhere","{m.id}"}
-          button{class:"star","aria-label":w.saved,"aria-pressed":saved.to_string(),onclick:move |_|st.write().market.save_star(id.clone()),if saved{"★"}else{"☆"}}
+          h2{dir:"ltr",if let Some(i)=known{a{href:r.href(&MODELS[i].slug()),title:"{m.id}","{MODELS[i].name}"}}else{"{m.id}"}}
+          button{class:"fav","aria-label":format!("{} · {}",w.saved,m.id),"aria-pressed":saved.to_string(),onclick:move |_|st.write().market.save_star(id.clone()),if saved{"★"}else{"☆"}}
         }
         if let Some(i)=known{p{{r.description(i)}}}
         {tariff(r,m)}
@@ -282,8 +282,13 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
     if let Some(i) = model_page(path) {
         let model = MODELS[i];
         return rsx! {section{class:"page one-model",a{class:"link",href:r.href("models"),"← {w.models}"}
-          h1{"{model.name}"}p{{r.description(i)}}
+          div{class:"model-title",{mark(i)}h1{dir:"ltr","{model.name}"}}
+           div{class:"provider",bdi{"{model.provider}"}span{" · "}{r.tag_name(model.category)}}
+           p{class:"subtext",{r.description(i)}}
+           div{class:"model-id",code{dir:"ltr","{model.id}"}{crate::ui::copy_button(st,w.copy,w.copied,model.id.into())}}
+
           if let Some(m)=items.iter().find(|x|x.id==model.id){
+              h2{"{w.rate}"}
               {tariff(r,m)}
               div{class:"actions",a{class:"primary",href:link(r,"console/play",&m.id),"{w.trial}"}
                 a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
@@ -310,7 +315,7 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         {heading(w.models,"MODEL INDEX")}
         div{class:"toolbar",
          div{class:"tabs",for i in 0..6{button{"aria-pressed":(s.filter==i).to_string(),onclick:move |_|st.write().filter=i,{r.tag_name(i)}}}}
-         label{class:"search",{icon("search","new-only")}input{r#type:"search",id:"search",value:"{s.term}",maxlength:80,placeholder:w.search,oninput:move |e|st.write().term=e.value()}}
+         label{class:"search",{icon("search","new-only")}input{r#type:"search",id:"search","aria-label":w.search,value:"{s.term}",maxlength:80,placeholder:w.search,oninput:move |e|st.write().term=e.value()}}
         }
         div{class:"summary",span{"{w.models} · {results.len()}"}span{"{w.rate}"}}
         div{class:"cards",id:"results",if results.is_empty(){p{"{w.empty}"}}for m in results{{card(st,r,s,m)}}}
@@ -332,21 +337,24 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
     .unwrap_or_else(|| "—".into());
     rsx! {section{class:"page",
         {heading(w.pricing,"TOKEN PRICING")}
-        div{class:"estimator",
+        div{class:"estimator quote",
             div{class:"calcSelect",label{"{w.model}"}{select(st,r,s)}}
             for (i,name) in [w.input,w.output].into_iter().enumerate(){
-                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",value:"{s.counts[i]}",oninput:move |e|st.write().counts[i]=e.value()}}
+                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr","aria-invalid":input[i].is_none().to_string(),value:"{s.counts[i]}",oninput:move |e|st.write().counts[i]=e.value()}}
             }
+            label{"Cache · Token" input{class:"qty",dir:"ltr",maxlength:10,inputmode:"numeric","aria-invalid":crate::public::quantity(&s.cached).is_none().to_string(),value:"{s.cached}",oninput:move |e|st.write().cached=e.value()}}
             div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","{output}"}}
         }
-        label{class:"table-head","Cache · Token" input{class:"qty",dir:"ltr",maxlength:10,inputmode:"numeric",value:"{s.cached}",oninput:move |e|st.write().cached=e.value()}}
         p{class:"subtext","{w.disclaimer}"}
         h2{"{w.rate}"}
-        div{style:"overflow-x:auto",table{class:"price-table",
+        div{class:"price-scroll",table{class:"price-table rates",
           thead{tr{th{"{w.model}"}th{"{w.input}"}th{"Cache"}th{"{w.output}"}}}
           tbody{for (i,m) in items.iter().enumerate(){
-             tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|st.write().market.current=i,
-                 td{button{dir:"ltr","{m.id}"}}for n in 0..3{td{dir:"ltr",{m.rate(n)}}}
+             tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|{let mut v=st.write();v.market.current=i;v.command();},
+                 td{button{dir:"ltr","aria-pressed":(s.market.current==i).to_string(),"{m.id}"}}
+                  for (n,label) in [w.input,"Cache",w.output].into_iter().enumerate(){
+                      td{span{class:"rate-label","aria-hidden":"true","{label}"}bdi{dir:"ltr",{m.rate(n)}}}
+                  }
              }
           }}
         }}

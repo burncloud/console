@@ -201,6 +201,7 @@ fn document(index: usize, p: &str) -> Element {
              link{rel:"icon",r#type:"image/svg+xml",href:"/mark.svg"}
              script{src:"/preferences.js"}
              for file in ["terminal","content","modern","world"]{link{rel:"stylesheet",href:"/{file}.css"}}
+             {crate::layout::styles(section)}
              script{r#type:"module",src:"/start.js"}
          }
          body{"data-page":section,
@@ -305,4 +306,35 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
         ),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_routes_have_no_terminal_controls() {
+        for slug in [
+            "",
+            "models",
+            "pricing",
+            "docs/chat",
+            "login",
+            "register",
+            "console",
+            "ops",
+        ] {
+            let html = dioxus_ssr::render_element(document(0, slug));
+            assert!(html.contains("<style>"), "{slug}");
+            for marker in [
+                "id=\"edition\"",
+                "id=\"command\"",
+                "<kbd",
+                "theme=phosphor",
+                "class=\"vents\"",
+            ] {
+                assert!(!html.contains(marker), "{slug} {marker}");
+            }
+        }
+    }
 }

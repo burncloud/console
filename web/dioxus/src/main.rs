@@ -2,6 +2,8 @@
 mod catalog;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod globe;
+#[cfg(not(target_arch = "wasm32"))]
+mod layout;
 mod live;
 mod market;
 mod operator;

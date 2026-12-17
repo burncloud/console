@@ -427,7 +427,7 @@ fn records(st: Signal<Panel>, r: Region, label: &str, rows: &[Value], term: &str
         h3{"{label} · {list.len()}"}
         div{class:"records",
             for item in list{
-                article{style:"padding:1em 0;border-bottom:1px solid var(--line);min-width:0",
+                article{class:"ops-record",
                     {fields(item)}
                     {actions::buttons(st,r,item)}
                     if let Some(obj)=item.as_object(){
@@ -502,7 +502,7 @@ pub fn Desk(locale: usize) -> Element {
     let r = REGIONS[locale];
     let w = r.w;
     let st = use_signal(Panel::default);
-    let mut style = use_signal(initial);
+    let style = use_signal(initial);
     let s = st.read();
     let message = match s.status {
         _ if s.busy => "…",
@@ -513,7 +513,7 @@ pub fn Desk(locale: usize) -> Element {
         0 | 200 => "",
         _ => w.api_error,
     };
-    rsx! {div{class:"machine",
+    rsx! {div{class:"machine operations",
         div{class:"bezel",div{class:"glass",
             header{id:"top",
                 strong{dir:"ltr","BurnCloud · OPS"}
@@ -521,10 +521,10 @@ pub fn Desk(locale: usize) -> Element {
                    if s.csrf.is_empty(){
                     select{"aria-label":w.region,value:r.code,
                         onchange:move|e|{if let Some(choice)=REGIONS.iter().find(|v|v.code==e.value()){crate::ui::go(*choice,"ops");}},
-                        for lang in REGIONS{option{value:lang.code,"{lang.name}"}}
+                        for lang in REGIONS{option{value:lang.code,selected:lang.code==r.code,"{lang.name}"}}
                     }
                    }
-                   button{id:"edition",onclick:move|_|style.write().theme("edition"),if style.read().classic{"{w.modern}"}else{"{w.classic}"}}
+                   div{id:"shade",if !style.read().classic{{crate::screen::tint(style,r,&style.read())}}}
                 }
             }
             main{id:"body",
@@ -533,11 +533,18 @@ pub fn Desk(locale: usize) -> Element {
                         div{class:"banner",bdi{"{s.username} · {s.profile}"}code{"{s.account}"}button{class:"link",disabled:s.busy,onclick:move |_|logout(st),"{w.logout}"}}
                         p{role:"status","{message}"}
                         div{class:"pane",
-                            nav{class:"side",for entry in tabs(&s.profile){
-                                button{class:"link",style:"min-width:0;overflow-wrap:anywhere;white-space:normal;padding:.48em .22em;min-height:44px;grid-column:span 2","data-tab":entry.path,disabled:s.busy,"aria-current":crate::ui::active(tab.path==entry.path),
+                            select{class:"section-picker","aria-label":w.menu,disabled:s.busy,value:tab.path,
+                                 onchange:move |e|{
+                                     let target=tabs(&st.peek().profile).find(|item|item.path==e.value());
+                                     if let Some(item)=target{open(st,item.path,0);}
+                                 },
+                                 for item in tabs(&s.profile){option{value:item.path,selected:item.path==tab.path,{item.title(r)}}}
+                             }
+                             nav{class:"side",for entry in tabs(&s.profile){
+                                button{class:"link","data-tab":entry.path,disabled:s.busy,"aria-current":crate::ui::active(tab.path==entry.path),
                                     onclick:move |_|open(st,entry.path,0),{entry.title(r)}}
                             }}
-                            div{class:"dash",style:"min-width:0",{report(st,r,&s,tab)}}
+                            div{class:"dash",{report(st,r,&s,tab)}}
                         }
                     }else{
                         {sign_in(st,r)}
@@ -546,6 +553,7 @@ pub fn Desk(locale: usize) -> Element {
                 }
             }
         }}
+        if style.read().classic{{crate::screen::hardware(style,r,&style.read(),true)}}
     }}
 }
 #[cfg(test)]

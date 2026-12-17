@@ -63,8 +63,8 @@ pub(super) fn controls(
     ];
     let zone = zone().map_or_else(String::new, UtcOffset::label);
     rsx! {
-        div{class:"table-head",h2{"{w.usage}"}small{dir:"ltr","{zone}"}}
-        div{class:"tabs",dir:"ltr",
+        div{class:"table-head usage-head",h2{if overview{"{w.overview}"}else{"{w.usage}"}}small{dir:"ltr","{zone}"}}
+        div{class:"tabs ranges",dir:"ltr",
             for (window,text) in ranges{
                 button{disabled:s.waiting,"data-range":text,"aria-pressed":(s.window()==window).to_string(),
                     onclick:move|_|{

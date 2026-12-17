@@ -236,13 +236,15 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         return auth(session, r, &st.read(), route == "register", prompt);
     }
     let Some(user) = state.api.username() else {
-        return rsx! {section{class:"page",{heading(label.console,"CONTROL ROOM")}
-          p{role:"status","{prompt}"}
+        return rsx! {section{class:"page signed-out",
+          {icon("profile","new-only")}
+          {heading(label.console,"CONTROL ROOM")}
+          p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
           div{class:"actions",
            a{class:"primary",href:resume(r,"login"),"{label.login}"}
-           a{class:"link",href:resume(r,"register"),"{label.register}"}
-           a{class:"link",href:r.href(&route),"{label.refresh}"}
+           a{class:"outline",href:resume(r,"register"),"{label.register}"}
           }
+          a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
         }};
     };
     let body = match route.as_str() {
@@ -255,16 +257,16 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
      section{class:"page",
       {heading(label.console,"CONTROL ROOM")}
       div{class:"banner",
-        bdi{"{user}"}span{role:"status","{prompt}"}
+        bdi{class:"customer-name",{icon("profile","new-only")}"{user}"}span{role:"status","{prompt}"}
         button{class:"link",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::Logout],Some("login")),"{label.logout}"}
       }
       div{class:"pane",
        nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
          a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
        }}
-       div{class:"dash",{body}
+       div{class:"dash","data-view":route.clone(),{body}
          {confirmation(session,r,&state)}
-         a{class:"link",href:r.href(&route),"{label.refresh}"}
+         a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
        }
       }
      }
@@ -300,6 +302,22 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
     } else {
         "current-password"
     };
+    let bytes = match r.code {
+        "zh-cn" => "字节",
+        "zh-tw" => "位元組",
+        "ko" => "바이트",
+        "ja" => "バイト",
+        "fr" => "octets",
+        "de" => "Byte",
+        "it" | "vi" => "byte",
+        "ru" => "байт",
+        "bg" => "байта",
+        "tr" => "bayt",
+        "pl" => "bajtów",
+        "fa" => "بایت",
+        "ar" => "بايت",
+        _ => "bytes",
+    };
     let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
     let submit = move || {
         if session.read().waiting {
@@ -322,8 +340,12 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
         div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
         div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
-          label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"3–96 · a–z A–Z 0–9 _ - @ ."}}
-          label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"10–256 B"}}
+          label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"{label.username}"}
+            if signup{small{class:"field-help",dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
+          }
+          label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"{label.password}"}
+            if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
+          }
           div{id:"hint",role:"status","{prompt}"}
           button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
@@ -405,12 +427,14 @@ fn settings(mut session: Signal<Session>, r: Region, state: &Session) -> Element
     let label = r.w;
     rsx! {
        h2{"{label.settings}"}
-       p{dir:"ltr",class:"subtext",{state.api.account().unwrap_or_default()}}
+       div{class:"model-id",code{dir:"ltr",{state.api.account().unwrap_or_default()}}}
        h2{"{label.priority}"}
-       div{class:"tabs",
+       div{class:"tabs preferences",
         for choice in [Preference::Cheapest,Preference::Stable,Preference::Quality]{
            button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting||state.api.preference().is_none()||state.api.preference()==Some(choice),
-            onclick:move |_|session.write().pending=Some(Change::Prefer(choice)),{r.plan(index(choice))}}
+            onclick:move |_|session.write().pending=Some(Change::Prefer(choice)),
+             {icon(["coin","stable","gem"][index(choice)],"new-only")}
+             strong{{r.plan(index(choice))}}small{{[label.cheap,label.uptime,label.best][index(choice)]}}}
         }
        }
     }
@@ -429,7 +453,7 @@ fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
              button{class:"outline",onclick:move |_|session.write().revealed=None,"{label.close}"}}
         }
         for (i,info) in state.api.keys().iter().enumerate(){
-           div{class:"table-head",
+           div{class:"table-head key-actions",
              details{summary{bdi{"{info.prefix}… · {info.status}"}}code{dir:"ltr",style:"overflow-wrap:anywhere","{info.key_id}"}p{{usage::timestamp(info.created_at)}}}
              if info.status=="active"{
                for (disable,title) in [(true,label.disable),(false,label.revoke)]{
