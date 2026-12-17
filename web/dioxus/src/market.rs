@@ -1,0 +1,382 @@
+//! Public offers are read at request time. Rates are integer nano-USD per million tokens.
+use crate::catalog::{dollars, model_page, Region, State, MODELS, PLANS};
+use crate::ui::{bridge, heading, icon, mark};
+use burncloud_console_web::client::{Action, Client, Request};
+use dioxus::prelude::*;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Default)]
+pub struct Market {
+    pub offers: Option<Vec<Offer>>,
+    pub error: bool,
+    pub signed: bool,
+    pub current: usize,
+    favorites: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub id: String,
+    pub tiers: Vec<[u64; 3]>,
+}
+#[derive(Deserialize)]
+struct Wire {
+    model: String,
+    input: String,
+    cached_input: String,
+    output: String,
+}
+#[derive(Deserialize)]
+struct Reply {
+    prices: Vec<Wire>,
+}
+
+fn parse(body: &str) -> Option<Vec<Offer>> {
+    let data = serde_json::from_str::<Reply>(body).ok()?;
+    let mut map = BTreeMap::<String, Vec<[u64; 3]>>::new();
+    for row in data.prices {
+        if row.model.is_empty()
+            || row.model.len() > 256
+            || row
+                .model
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace())
+        {
+            return None;
+        }
+        let rates = [
+            row.input.parse().ok()?,
+            row.cached_input.parse().ok()?,
+            row.output.parse().ok()?,
+        ];
+        if rates.contains(&0) || rates[1] > rates[0] {
+            return None;
+        }
+        map.entry(row.model).or_default().push(rates);
+    }
+    Some(
+        map.into_iter()
+            .map(|(id, mut tiers)| {
+                tiers.sort_unstable();
+                tiers.dedup();
+                Offer { id, tiers }
+            })
+            .collect(),
+    )
+}
+
+pub fn query(name: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let search = web_sys::window()?.location().search().ok()?;
+        let value = search
+            .trim_start_matches('?')
+            .split('&')
+            .filter_map(|v| v.split_once('='))
+            .find(|(k, _)| *k == name)?
+            .1;
+        js_sys::decode_uri_component(value).ok()?.as_string()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = name;
+        None
+    }
+}
+fn encode(id: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for b in id.bytes() {
+        if b.is_ascii_alphanumeric() || b"._-".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+pub fn link(r: Region, dest: &str, model: &str) -> String {
+    format!("{}?model={}", r.href(dest), encode(model))
+}
+impl Market {
+    pub fn current(&self) -> Option<&Offer> {
+        self.offers.as_ref()?.get(self.current)
+    }
+    pub fn choose(&mut self, id: &str) -> bool {
+        if let Some(index) = self
+            .offers
+            .as_ref()
+            .and_then(|v| v.iter().position(|o| o.id == id))
+        {
+            self.current = index;
+            return true;
+        }
+        false
+    }
+    fn save_star(&mut self, id: String) {
+        if self.favorites.contains(&id) {
+            self.favorites.retain(|v| v != &id);
+        } else {
+            self.favorites.push(id);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(store) =
+            web_sys::window().and_then(|w| js_sys::Reflect::get(&w, &"localStorage".into()).ok())
+        {
+            let _ = js_sys::Reflect::set(
+                &store,
+                &"bc26:stars".into(),
+                &serde_json::to_string(&self.favorites)
+                    .unwrap_or_default()
+                    .into(),
+            );
+        }
+    }
+}
+pub fn load(mut st: Signal<State>, path: String) {
+    spawn(async move {
+        let op = Request {
+            id: 0,
+            method: "GET",
+            path: "/console/v1/catalog".into(),
+            csrf: None,
+            body: None,
+        };
+        let offers = match crate::live::send(op).await {
+            Some((200, raw)) => parse(&raw),
+            _ => None,
+        };
+        {
+            let mut state = st.write();
+            state.market.error = offers.is_none();
+            state.market.offers = offers;
+            #[cfg(target_arch = "wasm32")]
+            if let Some(value) = web_sys::window()
+                .and_then(|w| js_sys::Reflect::get(&w, &"localStorage".into()).ok())
+                .and_then(|s| js_sys::Reflect::get(&s, &"bc26:stars".into()).ok())
+                .and_then(|v| v.as_string())
+            {
+                state.market.favorites = serde_json::from_str(&value).unwrap_or_default();
+            }
+            if let Some(id) = query("model") {
+                state.market.choose(&id);
+            }
+            if let Some(i) = query("plan").and_then(|key| PLANS.iter().position(|k| *k == key)) {
+                state.account.plan = Some(i);
+            }
+            state.command();
+        }
+        if !path.starts_with("console") {
+            let mut client = Client::default();
+            if let Ok(request) = client.request(Action::Session) {
+                if let Some((200, body)) = crate::live::send(request).await {
+                    st.write().market.signed = client.receive(200, &body).is_ok();
+                }
+            }
+        }
+    });
+}
+pub fn status(r: Region, s: &State) -> &'static str {
+    if s.market.error {
+        r.w.reload
+    } else if s.market.offers.is_none() {
+        "…"
+    } else if s.market.current().is_none() {
+        r.w.empty
+    } else {
+        ""
+    }
+}
+pub fn select(mut st: Signal<State>, r: Region, s: &State) -> Element {
+    let Some(current) = s.market.current() else {
+        return rsx! {span{role:"status",{status(r,s)}}};
+    };
+    rsx! {
+        select{class:"selectmodel",dir:"ltr","aria-label":r.w.model,value:"{current.id}",
+          onchange:move |ev|{ let mut v=st.write(); v.market.choose(&ev.value()); v.command(); },
+          for offer in s.market.offers.iter().flatten(){
+            option{value:"{offer.id}",selected:offer.id==current.id,"{offer.id}"}
+          }
+        }
+    }
+}
+pub fn step(st: &mut State, forward: bool) {
+    let len = st.market.offers.as_ref().map_or(0, Vec::len);
+    if len != 0 {
+        st.market.current = (st.market.current + if forward { 1 } else { len - 1 }) % len;
+        st.command();
+    }
+}
+pub fn play(st: &State, r: Region) {
+    if let Some(offer) = st.market.current() {
+        let url = link(r, "console/play", &offer.id);
+        bridge("go", &format!("{url}&plan={}", PLANS[st.plan()]));
+    }
+}
+fn range(iter: impl Iterator<Item = u64> + Clone) -> String {
+    let (Some(low), Some(high)) = (iter.clone().min(), iter.max()) else {
+        return "—".into();
+    };
+    if low == high {
+        dollars(low)
+    } else {
+        format!("{} – {}", dollars(low), dollars(high))
+    }
+}
+impl Offer {
+    fn rate(&self, index: usize) -> String {
+        range(self.tiers.iter().map(|row| row[index]))
+    }
+    fn estimate(&self, counts: [u64; 3]) -> Option<String> {
+        let totals = self
+            .tiers
+            .iter()
+            .map(|tier| {
+                let sum = counts
+                    .iter()
+                    .zip(tier)
+                    .map(|(&n, &p)| u128::from(n) * u128::from(p))
+                    .sum::<u128>();
+                u64::try_from(sum.div_ceil(1_000_000)).ok()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(range(totals.into_iter()))
+    }
+}
+fn tariff(r: Region, m: &Offer) -> Element {
+    rsx! {div{class:"tariff",for (i,name) in [r.w.input,"Cache",r.w.output].into_iter().enumerate(){
+        span{"{name} " b{dir:"ltr",{m.rate(i)}}}
+    }}}
+}
+fn card(mut st: Signal<State>, r: Region, s: &State, m: &Offer) -> Element {
+    let w = r.w;
+    let known = MODELS.iter().position(|v| v.id == m.id);
+    let saved = s.market.favorites.contains(&m.id);
+    let id = m.id.clone();
+    rsx! {article{class:"model-card",
+        div{class:"card-title",
+          if let Some(i)=known{{mark(i)}}else{{icon("models","")}}
+          h2{dir:"ltr",style:"overflow-wrap:anywhere","{m.id}"}
+          button{class:"star","aria-label":w.saved,"aria-pressed":saved.to_string(),onclick:move |_|st.write().market.save_star(id.clone()),if saved{"★"}else{"☆"}}
+        }
+        if let Some(i)=known{p{{r.description(i)}}}
+        {tariff(r,m)}
+        div{class:"card-acts",
+            if let Some(i)=known{a{class:"link",href:r.href(&MODELS[i].slug()),"{w.detail}"}}
+            a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
+            a{class:"outline",href:link(r,"console/play",&m.id),"{w.trial}"}
+        }
+    }}
+}
+pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element {
+    let w = r.w;
+    let title = if path == "pricing" {
+        w.pricing
+    } else {
+        w.models
+    };
+    let Some(items) = s.market.offers.as_ref().filter(|rows| !rows.is_empty()) else {
+        return rsx! {section{class:"page",{heading(title,"BURNCLOUD")}p{role:"status",{status(r,s)}}a{class:"link",href:r.href(path),"{w.refresh}"}}};
+    };
+    if path == "pricing" {
+        return pricing(st, r, s, items);
+    }
+    if let Some(i) = model_page(path) {
+        let model = MODELS[i];
+        return rsx! {section{class:"page one-model",a{class:"link",href:r.href("models"),"← {w.models}"}
+          h1{"{model.name}"}p{{r.description(i)}}
+          if let Some(m)=items.iter().find(|x|x.id==model.id){
+              {tariff(r,m)}
+              div{class:"actions",a{class:"primary",href:link(r,"console/play",&m.id),"{w.trial}"}
+                a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
+                a{class:"link",href:link(r,"docs/chat",&m.id),"{w.view}"}}
+          }else{p{"{w.missing}"}}
+        }};
+    }
+    let term = s.term.trim().to_lowercase();
+    let results = items
+        .iter()
+        .filter(|m| {
+            let known = MODELS.iter().find(|v| v.id == m.id);
+            (s.filter == 0
+                || (s.filter == 5 && s.market.favorites.contains(&m.id))
+                || known.is_some_and(|v| v.category == s.filter))
+                && (m.id.to_lowercase().contains(&term)
+                    || known.is_some_and(|v| {
+                        v.provider.to_lowercase().contains(&term)
+                            || v.name.to_lowercase().contains(&term)
+                    }))
+        })
+        .collect::<Vec<_>>();
+    rsx! {section{class:"page",
+        {heading(w.models,"MODEL INDEX")}
+        div{class:"toolbar",
+         div{class:"tabs",for i in 0..6{button{"aria-pressed":(s.filter==i).to_string(),onclick:move |_|st.write().filter=i,{r.tag_name(i)}}}}
+         label{class:"search",{icon("search","new-only")}input{r#type:"search",id:"search",value:"{s.term}",maxlength:80,placeholder:w.search,oninput:move |e|st.write().term=e.value()}}
+        }
+        div{class:"summary",span{"{w.models} · {results.len()}"}span{"{w.rate}"}}
+        div{class:"cards",id:"results",if results.is_empty(){p{"{w.empty}"}}for m in results{{card(st,r,s,m)}}}
+    }}
+}
+fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Element {
+    let w = r.w;
+    let input = s.counts.each_ref().map(|v| crate::public::quantity(v));
+    let output = match (
+        s.market.current(),
+        input,
+        crate::public::quantity(&s.cached),
+    ) {
+        (Some(offer), [Some(input), Some(output)], Some(cache)) => {
+            offer.estimate([input, cache, output])
+        }
+        _ => None,
+    }
+    .unwrap_or_else(|| "—".into());
+    rsx! {section{class:"page",
+        {heading(w.pricing,"TOKEN PRICING")}
+        div{class:"estimator",
+            div{class:"calcSelect",label{"{w.model}"}{select(st,r,s)}}
+            for (i,name) in [w.input,w.output].into_iter().enumerate(){
+                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",value:"{s.counts[i]}",oninput:move |e|st.write().counts[i]=e.value()}}
+            }
+            div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","{output}"}}
+        }
+        label{class:"table-head","Cache · Token" input{class:"qty",dir:"ltr",maxlength:10,inputmode:"numeric",value:"{s.cached}",oninput:move |e|st.write().cached=e.value()}}
+        p{class:"subtext","{w.disclaimer}"}
+        h2{"{w.rate}"}
+        div{style:"overflow-x:auto",table{class:"price-table",
+          thead{tr{th{"{w.model}"}th{"{w.input}"}th{"Cache"}th{"{w.output}"}}}
+          tbody{for (i,m) in items.iter().enumerate(){
+             tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|st.write().market.current=i,
+                 td{button{dir:"ltr","{m.id}"}}for n in 0..3{td{dir:"ltr",{m.rate(n)}}}
+             }
+          }}
+        }}
+    }}
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn quote_uses_whole_channel_and_rounds_only_once() {
+        let model = Offer {
+            id: "example".into(),
+            tiers: vec![[1, 1, 9], [8, 2, 5]],
+        };
+        assert_eq!(model.estimate([1, 1, 1]), Some("$0.000000001".into()));
+        assert_eq!(
+            model.estimate([1_000_000, 0, 1_000_000]),
+            Some("$0.00000001 – $0.000000013".into())
+        );
+    }
+    #[test]
+    fn bad_quotes_never_fall_back_to_demo() {
+        assert!(
+            parse(r#"{"prices":[{"model":"x","input":"2","cached_input":"3","output":"4"}]}"#)
+                .is_none()
+        );
+        assert!(parse(r#"{"prices":[]}"#).unwrap().is_empty());
+        assert_eq!(encode("a/b?v&x"), "a%2Fb%3Fv%26x");
+    }
+}

@@ -9,6 +9,12 @@ use dioxus::prelude::*;
 pub fn App(locale: usize, route: String) -> Element {
     let region = REGIONS.get(locale).copied().unwrap_or(REGIONS[0]);
     let st = use_signal(initial);
+    let path = route.clone();
+    use_effect(move || {
+        if !cfg!(feature = "preview") {
+            crate::market::load(st, path.clone());
+        }
+    });
     let data = st.read().clone();
     use_effect(move || {
         let state = st.read();
@@ -80,7 +86,7 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
           }
        }
        div{class:"utilities",
-           if view.db.active.is_empty(){
+           if view.db.active.is_empty() && !view.market.signed{
                a{class:"login",href:region.href("login"),"{label.login}"}
                a{class:"reg",href:region.href("register"),"{label.register}"}
            }else{a{class:"login",href:region.href("console/profile"),"{label.settings}"}}
@@ -97,6 +103,15 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
 fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
     let label = region.w;
     let n = view.account.model;
+    let demo = cfg!(feature = "preview");
+    let run_text = if demo { label.run } else { label.trial };
+    let move_model = move |mut s: Signal<State>, forward: bool| {
+        if demo {
+            s.write().model_choice(if forward { n + 1 } else { n + 9 });
+        } else {
+            crate::market::step(&mut s.write(), forward);
+        }
+    };
     rsx! {
      section{class:"hero",
       div{class:"field",
@@ -110,7 +125,7 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
                if let Some(x)=ev.touches_changed().first().map(|p|p.client_coordinates().x){
                    let mut s=st.write();
                    if let Some(prev)=s.start_swipe.take(){
-                       if (x-prev).abs()>45.0{s.model_choice(if x<prev{n+1}else{n+9});}
+                       if (x-prev).abs()>45.0{drop(s);move_model(st,x<prev);}
                    }
                }
            },
@@ -118,13 +133,13 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
          }
         }
         div{class:"try",
-         div{class:"hero-row",span{"{label.model}"}button{class:"step","aria-label":label.previous,onclick:move |_|st.write().model_choice(n+9),"−"}
-          {selector(st,region,n)}
-          button{class:"step","aria-label":label.next,onclick:move |_|st.write().model_choice(n+1),"+"}}
+         div{class:"hero-row",span{"{label.model}"}button{class:"step","aria-label":label.previous,onclick:move |_|move_model(st,false),"−"}
+          if demo{{selector(st,region,n)}}else{{crate::market::select(st,region,view)}}
+          button{class:"step","aria-label":label.next,onclick:move |_|move_model(st,true),"+"}}
          div{class:"tablet-head",span{"{label.route}"}span{"{label.priority}"}}
          div{class:"hero-row",span{"{label.route}"}{plan_buttons(st,region,view.plan())}}
          div{class:"actions",
-           button{class:"primary",onclick:move |_|run(&mut st.write()),i{class:"play"}span{id:"runtext","{label.run}"}}
+           button{class:"primary",disabled:!demo && view.market.current().is_none(),onclick:move |_|run(&mut st.write(),region),i{class:"play"}span{id:"runtext","{run_text}"}}
            a{href:region.href("docs/chat"),class:"link view-code",span{class:"classic-only","[ "}{icon("code","new-only")}"{label.view}" span{class:"classic-only"," ]"}}
          }
         }
@@ -137,7 +152,7 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
            input{id:"command",value:"{view.command}","aria-label":label.hint,autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:80,oninput:move |e|st.write().command=e.value()}
        }
        {input_button(st,"help","HELP",Popup::Help)}
-       button{r#type:"submit","aria-label":label.run,span{class:"long","ENTER"}span{class:"short","↵"}}
+       button{r#type:"submit","aria-label":run_text,span{class:"long","ENTER"}span{class:"short","↵"}}
       }
      }
     }

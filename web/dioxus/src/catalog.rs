@@ -266,6 +266,8 @@ pub enum Popup {
     reason = "Independent presentation switches for palette, contrast, preview result and validation"
 )]
 pub struct State {
+    pub market: crate::market::Market,
+    pub cached: String,
     pub db: Store,
     pub account: Account,
     pub modal: Popup,
@@ -304,7 +306,16 @@ impl State {
         self.status.clear();
     }
     pub fn command(&mut self) {
-        self.command = format!("route {} --{}", self.model().id, PLANS[self.plan()]);
+        let id = if cfg!(feature = "preview") {
+            self.model().id
+        } else {
+            self.market.current().map_or("", |m| &m.id)
+        };
+        self.command = if id.is_empty() {
+            String::new()
+        } else {
+            format!("route {} --{}", id, PLANS[self.plan()])
+        };
     }
     pub fn model_choice(&mut self, i: usize) {
         self.account.model = i % MODELS.len();
@@ -322,6 +333,9 @@ impl State {
         self.db
             .accounts
             .insert(self.db.active.clone(), self.account.clone());
+        if !cfg!(feature = "preview") {
+            return;
+        }
         if let Ok(json) = serde_json::to_string(&self.db) {
             super::ui::bridge("store", &json);
         }
