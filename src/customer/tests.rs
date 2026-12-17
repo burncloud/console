@@ -184,6 +184,10 @@ async fn only_valid_effective_selling_prices_for_listed_channels_are_public() {
          UPDATE selling_price_versions SET output_currency='CNY' WHERE model='mixed';"
     ).execute(&db).await.expect("price fixture");
     assert_eq!(
+        public_catalog(&db).await.expect("catalog"),
+        json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62"}]})
+    );
+    assert_eq!(
         prices(&db).await.expect("prices"),
         json!({"prices":[{
             "model":"m","channel":"a","input":"51","cached_input":"51","output":"62",

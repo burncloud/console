@@ -169,6 +169,15 @@ async fn deactivate(state: &State, account: &str, key: Confirmation, revoke: boo
     Ok(json!({"status":status}))
 }
 
+pub(super) async fn public_catalog(db: &sqlx::PgPool) -> ApiResult {
+    let value = prices(db).await?;
+    let mut rows = Vec::new();
+    for row in value["prices"].as_array().ok_or_else(invalid)? {
+        rows.push(json!({"model":row["model"],"input":row["input"],"cached_input":row["cached_input"],"output":row["output"]}));
+    }
+    Ok(json!({"prices":rows}))
+}
+
 async fn prices(db: &sqlx::PgPool) -> ApiResult {
     let rows = sqlx::query(
         "SELECT c.model, c.channel, p.input_minor, p.cached_input_minor, p.output_minor, p.effective_at

@@ -85,6 +85,9 @@ pub(super) fn publish(
                 return Err(io::Error::other(format!("missing {item}")));
             }
         }
+        if !preview {
+            fs::write(staging.join("burncloud.live"), b"live-v1\n")?;
+        }
         fs::rename(&staging, &destination)
     })();
     if result.is_err() {

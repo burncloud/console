@@ -90,12 +90,17 @@ fn me(user: &Actor, csrf: &str) -> Response {
     data(&json!({"account":user.account,"role":user.role,"username":user.username,"csrf":csrf}))
 }
 
-fn check<'a>(request: &'a Parts, origin: &str) -> Result<Option<&'a str>, ApiError> {
+fn check_host(request: &Parts, origin: &str) -> Result<(), ApiError> {
     let headers = &request.headers;
     let host = single(headers, "host")?.ok_or_else(|| error(400, "invalid_host"))?;
     if Some(host) != origin.strip_prefix("https://") || request.uri.authority().is_some() {
         return Err(error(421, "invalid_host"));
     }
+    Ok(())
+}
+fn check<'a>(request: &'a Parts, origin: &str) -> Result<Option<&'a str>, ApiError> {
+    check_host(request, origin)?;
+    let headers = &request.headers;
     let site = single(headers, "sec-fetch-site")?;
     let from = single(headers, "origin")?;
     let write = request.method != "GET";
@@ -396,8 +401,21 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
 
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let (req, body) = request.into_parts();
-    let csrf = check(&req, &state.origin)?;
     let path = req.uri.path();
+    if !state.ops && req.method == "GET" {
+        check_host(&req, &state.origin)?;
+        if let Some(page) = state.assets.page(path) {
+            return Ok(page);
+        }
+    }
+    let csrf = check(&req, &state.origin)?;
+    if !state.ops
+        && req.method == "GET"
+        && path == "/console/v1/catalog"
+        && req.uri.query().is_none()
+    {
+        return Ok(data(&customer::public_catalog(&state.db).await?));
+    }
     if req.method == "GET" && req.uri.query().is_none() {
         if let Some(asset) = state.assets.get(path, state.ops) {
             return Ok(asset);

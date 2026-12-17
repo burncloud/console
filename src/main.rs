@@ -102,6 +102,11 @@ struct Config {
     #[serde(default)]
     operators: Vec<access::Operator>,
     web_dist: Option<PathBuf>,
+    customer_origin: Option<String>,
+    #[serde(default)]
+    customer_port: u16,
+    #[serde(default)]
+    ops_port: u16,
     certificate: PathBuf,
     private_key: PathBuf,
     database: String,
@@ -109,6 +114,37 @@ struct Config {
     admin_token: String,
     ops_password: String,
     relay_port: u16,
+}
+
+fn customer_origin(value: Option<String>, port: u16) -> io::Result<String> {
+    let Some(origin) = value else {
+        return Ok(format!("https://127.0.0.1:{port}"));
+    };
+    let bad = || io::Error::other("invalid customer HTTPS origin");
+    let host = origin.strip_prefix("https://").ok_or_else(bad)?;
+    let authority = host
+        .parse::<axum::http::uri::Authority>()
+        .map_err(|_| bad())?;
+    if authority.port_u16() == Some(0)
+        || authority.port_u16() == Some(443)
+        || !authority.host().contains('.')
+        || host.len() > 253
+        || host.contains('@')
+        || host.ends_with(':')
+        || (host.contains(':') && authority.port_u16().is_none())
+        || authority.host().split('.').any(|s| {
+            s.is_empty()
+                || s.len() > 63
+                || s.starts_with('-')
+                || s.ends_with('-')
+                || !s
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+    {
+        return Err(bad());
+    }
+    Ok(origin)
 }
 
 fn tls(config: &Config) -> io::Result<TlsAcceptor> {
@@ -176,8 +212,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         (true, true) => return Err(io::Error::other("incompatible test funding modes").into()),
     };
     let tls = tls(&config)?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-    let internal = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    if config.customer_origin.is_some()
+        && (funding != Funding::Approval || config.customer_port == 0)
+    {
+        return Err(
+            io::Error::other("public site requires a fixed port and normal approvals").into(),
+        );
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, config.customer_port)).await?;
+    let internal = TcpListener::bind((Ipv4Addr::LOCALHOST, config.ops_port)).await?;
     let db = PgPoolOptions::new()
         .max_connections(12)
         .acquire_timeout(Duration::from_secs(4))
@@ -195,7 +238,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         db,
         identity,
         ops: false,
-        origin: format!("https://127.0.0.1:{}", listener.local_addr()?.port()),
+        origin: customer_origin(config.customer_origin, listener.local_addr()?.port())?,
         port: config.relay_port,
         bearer: config.admin_token.into(),
         mutation: Arc::default(),
@@ -255,4 +298,31 @@ async fn main() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+    #[test]
+    fn exact_https_authority_only() {
+        assert_eq!(
+            customer_origin(None, 9000).unwrap(),
+            "https://127.0.0.1:9000"
+        );
+        for val in ["https://cloud.example", "https://app.cloud.example:8443"] {
+            assert_eq!(customer_origin(Some(val.into()), 9443).unwrap(), val);
+        }
+        for val in [
+            "http://cloud.example",
+            "https://me@cloud.example",
+            "https://cloud.example/",
+            "https://a..test",
+            "https://*.example",
+            "https://cloud.example:443",
+            "https://cloud.example:0",
+            "https://cloud.example:99999",
+        ] {
+            assert!(customer_origin(Some(val.into()), 8443).is_err(), "{val}");
+        }
+    }
 }
