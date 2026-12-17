@@ -1,4 +1,5 @@
-//! Serve only a complete local Ratzilla build at each dedicated origin.
+//! Serve verified production Dioxus or legacy terminal distributions.
+mod site;
 use axum::{body::Bytes, http::HeaderValue, response::Response};
 use std::{
     collections::BTreeMap,
@@ -18,7 +19,10 @@ const FILES: [(&str, &str); 5] = [
 const PAGE_POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 
 #[derive(Default, Clone)]
-pub(crate) struct Assets(BTreeMap<&'static str, (&'static str, Bytes)>);
+pub(crate) struct Assets(
+    BTreeMap<&'static str, (&'static str, Bytes)>,
+    Option<site::Site>,
+);
 
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid Console build")
@@ -55,13 +59,19 @@ impl Assets {
             if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
                 return Err(invalid());
             }
+            if root.join("burncloud.live").try_exists()? {
+                return Ok(Self(files, Some(site::Site::load(root)?)));
+            }
             for (name, mime) in FILES {
                 files.insert(name, (mime, read(root, name)?));
             }
         }
-        Ok(Self(files))
+        Ok(Self(files, None))
     }
 
+    pub(crate) fn page(&self, path: &str) -> Option<Response> {
+        self.1.as_ref()?.get(path)
+    }
     pub(crate) fn get(&self, path: &str, ops: bool) -> Option<Response> {
         let prefix = if ops { "/ops/" } else { "/console/" };
         let name = match path.strip_prefix(prefix)? {
