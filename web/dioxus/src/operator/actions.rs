@@ -53,7 +53,6 @@ fn choices(s: &Panel, row: &Value) -> Vec<Choice> {
                 add("listed", "List model", "上架模型");
             }
         }
-        // Require the actual candidate with model, channel and prices. An ID alone cannot be reviewed.
         "prices" if catalog && row["pending"] == true && row["id"].is_string() => {
             add("price-reviews/confirm", "Approve new price", "批准新价格");
             add("price-reviews/reject", "Reject new price", "拒绝新价格");
