@@ -1,5 +1,6 @@
 //! Orthographic projection for the Dioxus globe. All coordinates use
 //! longitude first and latitude second, in degrees east and north.
+//! Coastline data from Natural Earth 1:110m via vega-datasets uses hundredths of a degree.
 #[cfg(target_arch = "wasm32")]
 mod canvas;
 #[cfg(target_arch = "wasm32")]
@@ -139,7 +140,6 @@ impl Projection {
     }
 }
 
-// Natural Earth 1:110m, via vega-datasets. Each coordinate is in hundredths of a degree.
 fn coasts() -> serde_json::Result<Vec<Vec<i16>>> {
     serde_json::from_str(include_str!("coasts.json"))
 }
