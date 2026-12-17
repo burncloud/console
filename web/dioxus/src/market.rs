@@ -244,7 +244,7 @@ impl Offer {
         Some(range(totals.into_iter()))
     }
 }
-fn tariff(r: Region, m: &Offer) -> Element {
+pub(crate) fn tariff(r: Region, m: &Offer) -> Element {
     rsx! {div{class:"tariff",for (i,name) in [r.w.input,"Cache",r.w.output].into_iter().enumerate(){
         span{"{name} " b{dir:"ltr",{m.rate(i)}}}
     }}}

@@ -146,9 +146,21 @@ fn pricing(mut st: Signal<State>, region: Region, view: &State) -> Element {
       }
     }}
 }
+fn endpoint() -> String {
+    #[cfg(target_arch = "wasm32")]
+    if !cfg!(feature = "preview") {
+        if let Some(origin) = web_sys::window()
+            .and_then(|w| w.location().origin().ok())
+            .filter(|v| v.starts_with("https://"))
+        {
+            return format!("{origin}/v1");
+        }
+    }
+    API.to_owned()
+}
 fn example(id: &str, list: bool, language: usize) -> String {
     let path = if list { "models" } else { "chat/completions" };
-    let url = format!("{API}/{path}");
+    let url = format!("{}/{path}", endpoint());
     let body =
         serde_json::json!({"model":id,"messages":[{"role":"user","content":"Hello, BurnCloud"}]});
     let json = serde_json::to_string_pretty(&body)
@@ -212,6 +224,7 @@ fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool) -> El
 }
 fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
     let label = region.w;
+    let base = endpoint();
     let topic = region
         .topics()
         .into_iter()
@@ -237,7 +250,7 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
        }
        article{class:"doc",
          h2{"{topic}"}
-         div{class:"baseurl",code{dir:"ltr","{API}"}{copy_button(st,label.copy,label.copied,API.to_owned())}}
+         div{class:"baseurl",code{dir:"ltr","{base}"}{copy_button(st,label.copy,label.copied,base.clone())}}
          if p=="docs/errors"{div{class:"errors",for (code,hint) in errors{div{code{dir:"ltr","{code}"}p{"{hint}"}}}}}
          if p=="docs/auth"||p=="docs"{
              if cfg!(feature="preview"){p{"{label.server}"}}else{p{"{label.auth} · {label.keys}"}}pre{dir:"ltr","Authorization: Bearer $BURNCLOUD_API_KEY"}

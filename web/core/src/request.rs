@@ -106,6 +106,42 @@ fn credentials(username: &str, password: &str) -> Result<Option<String>, Fault> 
 }
 
 impl Client {
+    /// Build one interactive request for a logged-in customer. Never keep the credential in the view.
+    ///
+    /// # Errors
+    /// Reject an absent session, pending action or invalid chat form.
+    pub fn chat_request(
+        &self,
+        key: &str,
+        model: &str,
+        prompt: &str,
+        max_tokens: u32,
+    ) -> Result<Request, Fault> {
+        if self.busy() {
+            return Err(Fault::Busy);
+        }
+        let proof = self.view.session.as_ref().ok_or(Fault::Unauthorized)?;
+        if key.len() != 97
+            || model.is_empty()
+            || model.len() > 256
+            || prompt.trim().is_empty()
+            || prompt.len() > 8192
+            || !(1..=4096).contains(&max_tokens)
+        {
+            return Err(Fault::Invalid);
+        }
+        Ok(Request {
+            id: 0,
+            path: "/console/v1/play".into(),
+            method: "POST",
+            csrf: Some(proof.csrf.clone()),
+            body: Some(
+                json!({"key":key,"model":model,"prompt":prompt,"max_tokens":max_tokens})
+                    .to_string(),
+            ),
+        })
+    }
+
     fn statement(&self, step: Move) -> Result<(String, Pending), Fault> {
         let ((since, until), cursor) = self.view.ledger.bounds(&step)?;
         let suffix = cursor.map_or_else(String::new, |(at, id)| format!("&cursor={at}.{id}"));

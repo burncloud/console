@@ -52,6 +52,7 @@ pub(crate) async fn dispatch(
     }
     let account = &actor.account;
     match (method, path) {
+        ("POST", "/play") => crate::inference::play(state, account, body).await,
         ("GET", "/balance") => statement::balance(&state.db, account).await,
         ("GET", "/usage") => statement::usage(&state.db, account, query).await,
         ("GET", "/ledger") => statement::ledger(&state.db, account, query).await,

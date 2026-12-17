@@ -25,6 +25,7 @@ mod bridge;
 mod customer;
 mod entry;
 mod identity_v2;
+mod inference;
 mod ops;
 mod session;
 #[cfg(test)]
@@ -185,7 +186,7 @@ async fn serve(listener: TcpListener, tls: TlsAcceptor, state: Arc<State>) -> io
                 .max_headers(64)
                 .keep_alive(false);
             let _ = timeout(
-                Duration::from_secs(30),
+                Duration::from_secs(120),
                 builder.serve_connection(TokioIo::new(stream), service),
             )
             .await;
