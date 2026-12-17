@@ -442,6 +442,25 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let csrf = check(&req, &state.origin)?;
     if !state.ops
         && req.method == "GET"
+        && path == "/console/v1/features"
+        && req.uri.query().is_none()
+    {
+        let signed = if let Some(token) = cookie(&req.headers, cookie_name(false))? {
+            match session::verify(state, token, None, false).await {
+                Ok(_) => true,
+                Err(err) if err.status == 401 => false,
+                Err(err) => return Err(err),
+            }
+        } else {
+            false
+        };
+        return Ok(data(
+            &json!({"identity_v2":state.identity_v2,"signed":signed}),
+        ));
+    }
+
+    if !state.ops
+        && req.method == "GET"
         && path == "/console/v1/catalog"
         && req.uri.query().is_none()
     {
