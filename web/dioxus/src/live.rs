@@ -1,9 +1,11 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
 mod chat;
+pub(crate) mod identity;
+mod usage;
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now};
 use burncloud_console_web::{
-    client::{Action, Client, Fault, Preference, Request},
+    client::{Action, Client, Entry, Fault, Preference, Request},
     time::{UnixMillis, UsageWindow, UtcOffset},
 };
 use dioxus::prelude::*;
@@ -11,6 +13,9 @@ use dioxus::prelude::*;
 #[derive(Default)]
 struct Session {
     api: Client,
+    range: Option<UsageWindow>,
+    complete: bool,
+    identity: identity::Identity,
     chat: chat::Chat,
     waiting: bool,
     error: Option<Fault>,
@@ -22,6 +27,11 @@ struct Session {
     guard: Option<Guard>,
 }
 
+impl Session {
+    fn window(&self) -> UsageWindow {
+        self.range.unwrap_or(UsageWindow::Last7Days)
+    }
+}
 #[derive(Clone, Copy)]
 enum Change {
     Create,
@@ -97,15 +107,27 @@ impl Drop for Guard {
 fn reveal(_: Signal<Session>, _: String) {}
 
 async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fault> {
-    let op = session.write().api.request(action)?;
+    let ledger = matches!(action, Action::Ledger { .. });
+    if matches!(action, Action::Logout) {
+        session.write().identity = identity::Identity::default();
+    }
+    let mut op = session.write().api.request(action)?;
     let id = op.id;
+    if let Err(error) = identity::upgrade(session, &mut op).await {
+        session.write().api.abort_for(id);
+        return Err(error);
+    }
     let Some((status, body)) = send(op).await else {
         session.write().api.abort_for(id);
         return Err(Fault::Protocol);
     };
     session.write().api.receive_for(id, status, &body)?;
+    if ledger {
+        session.write().complete = true;
+    }
     let plaintext = session.write().api.take_plaintext();
     if let Some(key) = plaintext {
+        session.write().identity = identity::Identity::default();
         reveal(session, key);
     }
     Ok(())
@@ -149,13 +171,11 @@ fn start(
     });
 }
 
-fn load(session: Signal<Session>, r: Region, slug: &str) {
+fn load(mut session: Signal<Session>, r: Region, slug: &str) {
     let mut actions = vec![Action::Session];
-    let window = UsageWindow::Last7Days;
-    let offset = bridge("offset", "")
-        .parse()
-        .ok()
-        .and_then(UtcOffset::from_minutes);
+    let window = session.peek().window();
+    session.write().complete = false;
+    let offset = usage::zone();
     let now = UnixMillis(now());
     match slug {
         "console/keys" => actions.push(Action::Keys(0)),
@@ -318,14 +338,14 @@ fn signed(amount: i64) -> String {
 fn statement(session: Signal<Session>, r: Region, state: &Session, overview: bool) -> Element {
     let label = r.w;
     let api = &state.api;
-    let usage = api.usage(UsageWindow::Last7Days);
+    let usage = api.usage(state.window()).filter(|_| state.complete);
     let values = [
         (label.funds, api.available().map(signed)),
         (label.held, api.held().map(dollars)),
         (label.usage, usage.map(|u| dollars(u.amount))),
     ];
     rsx! {
-      h2{"{label.week}"}
+      {usage::controls(session,r,state,overview)}
       div{class:"stats",
         for (title,total) in values{
            div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
@@ -335,15 +355,19 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
            div{span{"{label.input} · Token"}b{"{u.input_tokens}"}}
+           div{span{"Cache · Token"}b{"{u.cached_input_tokens}"}}
            div{span{"{label.output} · Token"}b{"{u.output_tokens}"}}
+           {usage::accuracy(r,u.estimated_requests,u.unknown_requests)}
         }
       }
-      h2{"{label.recent}"}
+      if state.complete{
+      div{class:"table-head",h2{"{label.recent}"}{usage::export(session,r,state)}}
       div{class:"records",
         for item in api.ledger(){
           details{
             summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
-            code{dir:"ltr","{item.at} · {item.reference}"}
+            code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
+            if let Some(cache)=item.cached_input_tokens{p{"Cache · {cache}"}}
             if let Some(input)=item.input_tokens{p{"{label.input} · {input}"}}
             if let Some(output)=item.output_tokens{p{"{label.output} · {output}"}}
           }
@@ -352,6 +376,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
       div{class:"actions",dir:"ltr",
         if api.has_prev(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::PrevLedger],None),"←"}}
         if api.has_next(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::NextLedger],None),"→"}}
+      }
       }
       if overview{
         h2{"{label.pricing} · USD / 1M Token"}
@@ -383,7 +408,7 @@ fn settings(mut session: Signal<Session>, r: Region, state: &Session) -> Element
        h2{"{label.priority}"}
        div{class:"tabs",
         for choice in [Preference::Cheapest,Preference::Stable,Preference::Quality]{
-           button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting,
+           button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting||state.api.preference().is_none()||state.api.preference()==Some(choice),
             onclick:move |_|session.write().pending=Some(Change::Prefer(choice)),{r.plan(index(choice))}}
         }
        }
@@ -395,15 +420,16 @@ fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
     let disabled = state.waiting || state.revealed.is_some();
     rsx! {
         div{class:"table-head",h2{"{label.keys}"}
-           button{class:"primary",disabled,onclick:move |_|session.write().pending=Some(Change::Create),"{label.create_key}"}
+           button{class:"primary",disabled:disabled||state.identity.blocked(),onclick:move |_|session.write().pending=Some(Change::Create),"{label.create_key}"}
         }
+        {identity::recovery(session,r,state)}
         if let Some(key)=state.revealed.as_deref(){
             div{class:"prompt",p{"{label.hide_hint}"}code{dir:"ltr","{key}"}
              button{class:"outline",onclick:move |_|session.write().revealed=None,"{label.close}"}}
         }
         for (i,info) in state.api.keys().iter().enumerate(){
            div{class:"table-head",
-             bdi{"{info.prefix}… · {info.status}"}
+             details{summary{bdi{"{info.prefix}… · {info.status}"}}code{dir:"ltr",style:"overflow-wrap:anywhere","{info.key_id}"}p{{usage::timestamp(info.created_at)}}}
              if info.status=="active"{
                for (disable,title) in [(true,label.disable),(false,label.revoke)]{
                  button{class:"link",disabled,onclick:move |_|{

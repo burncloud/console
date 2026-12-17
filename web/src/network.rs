@@ -15,7 +15,14 @@ pub(crate) fn prepare(
 ) -> Result<Request, JsValue> {
     let root = if operator { "/ops/v1/" } else { "/console/v1/" };
     let path = op.path.split('?').next().ok_or(JsValue::NULL)?;
-    if !path.starts_with(root)
+    let identity = !operator
+        && op.method == "POST"
+        && op.path == path
+        && matches!(
+            path,
+            "/console/v2/register" | "/console/v2/keys" | "/console/v2/keys/receipt"
+        );
+    if (!path.starts_with(root) && !identity)
         || path.contains("..")
         || path.contains('\\')
         || op.path.contains('#')

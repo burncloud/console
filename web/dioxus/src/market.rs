@@ -1,7 +1,7 @@
 //! Public offers are read at request time. Rates are integer nano-USD per million tokens.
 use crate::catalog::{dollars, model_page, Region, State, MODELS, PLANS};
 use crate::ui::{bridge, heading, icon, mark};
-use burncloud_console_web::client::{Action, Client, Request};
+use burncloud_console_web::client::Request;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -168,11 +168,8 @@ pub fn load(mut st: Signal<State>, path: String) {
             state.command();
         }
         if !path.starts_with("console") {
-            let mut client = Client::default();
-            if let Ok(request) = client.request(Action::Session) {
-                if let Some((200, body)) = crate::live::send(request).await {
-                    st.write().market.signed = client.receive(200, &body).is_ok();
-                }
+            if let Ok(features) = crate::live::identity::features().await {
+                st.write().market.signed = features.signed;
             }
         }
     });
