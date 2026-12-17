@@ -129,7 +129,7 @@ pub(super) fn recovery(mut session: Signal<Session>, r: Region, s: &Session) -> 
     let label = r.w;
     rsx! {div{class:"prompt",id:"receipt",
         if let Some(key)=s.identity.issued.as_deref(){
-            p{{if r.code.starts_with("zh"){"密钥已签发。明文无法恢复，请核对并撤销这把密钥。"}else{"Key issued. The secret cannot be retrieved. Verify and revoke this key."}}}
+            p{{super::labels::labels(r).receipt}}
             code{dir:"ltr","{key}"}
         }else{
             p{"{label.duplicate}"}

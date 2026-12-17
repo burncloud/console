@@ -104,6 +104,14 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
     let label = region.w;
     let n = view.account.model;
     let demo = cfg!(feature = "preview");
+    let docs = if demo {
+        region.href("docs/chat")
+    } else {
+        view.market.current().map_or_else(
+            || region.href("docs/chat"),
+            |item| crate::market::link(region, "docs/chat", &item.id),
+        )
+    };
     let run_text = if demo { label.run } else { label.trial };
     let move_model = move |mut s: Signal<State>, forward: bool| {
         if demo {
@@ -140,19 +148,19 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
          div{class:"hero-row",span{"{label.route}"}{plan_buttons(st,region,view.plan())}}
          div{class:"actions",
            button{class:"primary",disabled:!demo && view.market.current().is_none(),onclick:move |_|run(&mut st.write(),region),i{class:"play"}span{id:"runtext","{run_text}"}}
-           a{href:region.href("docs/chat"),class:"link view-code",span{class:"classic-only","[ "}{icon("code","new-only")}"{label.view}" span{class:"classic-only"," ]"}}
+           a{href:docs,class:"link view-code",span{class:"classic-only","[ "}{icon("code","new-only")}"{label.view}" span{class:"classic-only"," ]"}}
          }
         }
        }
       }
-      form{class:"cmd",id:"cmd",dir:"ltr",onsubmit:move |e|{e.prevent_default();execute(&mut st.write(),region);},
+      div{class:"cmd",id:"cmd",dir:"ltr",role:"group",
        span{class:"classic-only",">"}{icon("prompt","new-only")}
        label{class:"terminal-input",
            span{class:"mirror","aria-hidden":"true","{view.command}"}
-           input{id:"command",value:"{view.command}","aria-label":label.hint,autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:80,oninput:move |e|st.write().command=e.value()}
+           input{id:"command",value:"{view.command}","aria-label":label.hint,autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:328,onkeydown:move|e|if e.key()==Key::Enter{e.prevent_default();execute(&mut st.write(),region);},oninput:move |e|st.write().command=e.value()}
        }
        {input_button(st,"help","HELP",Popup::Help)}
-       button{r#type:"submit","aria-label":run_text,span{class:"long","ENTER"}span{class:"short","↵"}}
+       button{r#type:"submit",onclick:move |_|execute(&mut st.write(),region),"aria-label":run_text,span{class:"long","ENTER"}span{class:"short","↵"}}
       }
      }
     }
@@ -180,6 +188,8 @@ fn command_list(region: Region) -> Element {
 fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> Element {
     let label = region.w;
     let x = &view.receipt;
+    let demo = cfg!(feature = "preview");
+    let run_label = if demo { label.run } else { label.trial };
     let (title, body) = match view.modal {
         Popup::Locale => (label.region, lang_list(region, route)),
         Popup::Menu => (label.menu, command_list(region)),
@@ -194,11 +204,13 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
         ),
         Popup::Help => (
             label.commands,
-            rsx! {p{class:"subtext","{label.play_info}"}div{class:"menu-list commands",
-              for (cmd,label) in [("route",label.run),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.classic),("green",label.tint),("modern",label.modern)]{
+            rsx! {if demo{p{class:"subtext","{label.play_info}"}}div{class:"menu-list commands",
+              for (cmd,label) in [("route",run_label),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.classic),("green",label.tint),("modern",label.modern)]{
                 button{onclick:move |_|{let mut s=st.write();s.open(Popup::None);s.command=cmd.to_string();execute(&mut s,region);},"{cmd}" small{"{label}"}}
               }
-            }code{dir:"ltr","route deepseek-v4-flash --stable"}},
+            }
+            if demo{code{dir:"ltr","route deepseek-v4-flash --stable"}}
+            else if let Some(offer)=view.market.current(){code{dir:"ltr","route {offer.id} --stable"}}},
         ),
         Popup::Gpu => (
             label.gpu,
