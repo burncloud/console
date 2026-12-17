@@ -13,17 +13,35 @@ pub struct Region {
 include!(concat!(env!("OUT_DIR"), "/translations.rs"));
 impl Region {
     pub fn href(self, slug: &str) -> String {
+        self.with_query(slug, "")
+    }
+    pub fn with_query(self, slug: &str, query: &str) -> String {
+        self.destination(slug, query, crate::ui::phosphor())
+    }
+    fn destination(self, slug: &str, query: &str, phosphor: bool) -> String {
         let prefix = if self.code == "en" {
             String::from("/")
         } else {
             format!("/{}/", self.code)
         };
         let clean = slug.trim_matches('/');
-        if clean.is_empty() {
+        let mut url = if clean.is_empty() {
             prefix
         } else {
             format!("{prefix}{clean}/")
+        };
+        if !query.is_empty() {
+            url.push('?');
+            url.push_str(query);
         }
+        if phosphor {
+            url.push_str(if query.is_empty() {
+                "?theme=phosphor"
+            } else {
+                "&theme=phosphor"
+            });
+        }
+        url
     }
     pub fn direction(self) -> &'static str {
         if matches!(self.code, "ar" | "fa") {
@@ -355,24 +373,16 @@ impl State {
         self.played = true;
     }
     pub fn theme(&mut self, mode: &str) {
-        match mode {
-            "modern" => self.classic = false,
-            "amber" => {
-                self.classic = true;
-                self.green = false;
-            }
-            "green" => {
-                self.classic = true;
-                self.green = true;
-            }
-            "edition" => self.classic = !self.classic,
-            _ if self.classic => self.green = !self.green,
-            _ => self.light = !self.light,
+        if self.classic {
+            self.green = match mode {
+                "green" => true,
+                "amber" => false,
+                _ => !self.green,
+            };
+        } else {
+            self.light = !self.light;
         }
-        super::ui::bridge(
-            "theme",
-            &format!("{},{},{}", self.classic, self.light, self.green),
-        );
+        super::ui::palette(self);
     }
     pub fn recollect(&mut self) {
         self.account = self
@@ -427,5 +437,30 @@ mod tests {
         state.recollect();
         assert_eq!(state.account.model, 3);
         assert_eq!(state.plan(), 2);
+    }
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::REGIONS;
+    #[test]
+    fn theme_is_a_route_option_only() {
+        for r in REGIONS {
+            let public = r.href("models");
+            assert!(!public.contains('?'));
+            assert_eq!(
+                r.destination("models", "", true),
+                format!("{public}?theme=phosphor")
+            );
+            let play = r.href("console/play");
+            assert_eq!(
+                r.destination("console/play", "model=a%2Fb", true),
+                format!("{play}?model=a%2Fb&theme=phosphor")
+            );
+            assert_eq!(
+                r.destination("console/play", "model=a", false),
+                format!("{play}?model=a")
+            );
+        }
     }
 }

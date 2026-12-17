@@ -42,17 +42,12 @@ pub fn App(locale: usize, route: String) -> Element {
                 main{id:"body",{page}}
                 div{id:"status",role:"status","aria-live":"polite","{data.status}"}
             }}
-            footer{
-                {brand("plate",region)}div{class:"vents"}
-                span{class:"serial","BC-80  /  AI ROUTER"}
-                div{id:"tube",if data.classic{{tint(st,region,&data)}}}
-                i{class:"light","aria-hidden":"true"}
-            }
-        }
+            if data.classic{{hardware(st,region,&data, false)}}
+         }
         if data.modal!=Popup::None{{popup(st,region,&data,&route)}}
     }
 }
-fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {
+pub(super) fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {
     let active = if view.classic {
         !view.green
     } else {
@@ -67,11 +62,6 @@ fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {
 }
 fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> Element {
     let label = region.w;
-    let (action, ico) = if view.classic {
-        (label.modern, "modern")
-    } else {
-        (label.classic, "terminal")
-    };
     let code = match region.code {
         "zh-cn" => "简中".to_owned(),
         "zh-tw" => "繁中".to_owned(),
@@ -82,7 +72,7 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
        {brand("brand",region)}
        nav{class:"nav",
           for (i,(key,n)) in region.navigation().into_iter().enumerate(){
-               a{href:region.href(key),"aria-current":active(route.split('/').next()==Some(key)),kbd{"F{i+1}"}"{n}"}
+               a{href:region.href(key),"aria-current":active(route.split('/').next()==Some(key)),if view.classic{kbd{"F{i+1}"}}"{n}"}
           }
        }
        div{class:"utilities",
@@ -93,9 +83,6 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
            a{class:"console-link",href:region.href("console"),"aria-current":active(route.starts_with("console")),"{label.console}"}
            button{id:"locale",title:label.region,"aria-haspopup":"dialog","aria-label":format!("{} · {}",label.region,region.name),onclick:move |_|st.write().open(Popup::Locale),"{code}"}
            div{id:"shade",if !view.classic{{tint(st,region,view)}}}
-           button{id:"edition",title:action,"aria-label":action,onclick:move |_|st.write().theme("edition"),
-               {icon(ico,"")}span{"{action}"}
-           }
            button{class:"menu","aria-label":label.menu,onclick:move |_|st.write().open(Popup::Menu),i{}}
        }
     }}
@@ -148,13 +135,25 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
          div{class:"hero-row",span{"{label.route}"}{plan_buttons(st,region,view.plan())}}
          div{class:"actions",
            button{class:"primary",disabled:!demo && view.market.current().is_none(),onclick:move |_|run(&mut st.write(),region),i{class:"play"}span{id:"runtext","{run_text}"}}
-           a{href:docs,class:"link view-code",span{class:"classic-only","[ "}{icon("code","new-only")}"{label.view}" span{class:"classic-only"," ]"}}
+           a{href:docs,class:"link view-code",if view.classic{"[ "}else{{icon("code","new-only")}}"{label.view}" if view.classic{" ]"}}
          }
         }
        }
       }
-      div{class:"cmd",id:"cmd",dir:"ltr",role:"group",
-       span{class:"classic-only",">"}{icon("prompt","new-only")}
+      if view.classic{{command_line(st,region,view)}}else{{providers(region,view)}}
+     }
+    }
+}
+fn command_line(mut st: Signal<State>, region: Region, view: &State) -> Element {
+    let label = region.w;
+    let run_text = if cfg!(feature = "preview") {
+        label.run
+    } else {
+        label.trial
+    };
+    rsx! {
+       div{class:"cmd",id:"cmd",dir:"ltr",role:"group",
+       span{">"}
        label{class:"terminal-input",
            span{class:"mirror","aria-hidden":"true","{view.command}"}
            input{id:"command",value:"{view.command}","aria-label":label.hint,autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:328,onkeydown:move|e|if e.key()==Key::Enter{e.prevent_default();execute(&mut st.write(),region);},oninput:move |e|st.write().command=e.value()}
@@ -162,14 +161,56 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
        {input_button(st,"help","HELP",Popup::Help)}
        button{r#type:"submit",onclick:move |_|execute(&mut st.write(),region),"aria-label":run_text,span{class:"long","ENTER"}span{class:"short","↵"}}
       }
-     }
+    }
+}
+
+fn providers(region: Region, view: &State) -> Element {
+    let mut seen = std::collections::BTreeSet::new();
+    let items = MODELS
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            (cfg!(feature = "preview")
+                || view
+                    .market
+                    .offers
+                    .iter()
+                    .flatten()
+                    .any(|offer| offer.id == m.id))
+                && seen.insert(m.provider)
+        })
+        .take(6)
+        .collect::<Vec<_>>();
+    if items.is_empty() {
+        return if view.market.offers.is_none() && !view.market.error {
+            rsx! {div{class:"providers","aria-hidden":"true"}}
+        } else {
+            rsx! {}
+        };
+    }
+    rsx! {nav{class:"providers",dir:"ltr","aria-label":region.w.models,
+        for (i,m) in items{
+            a{href:region.href(&m.slug()),title:m.name,{mark(i)}span{"{m.provider}"}}
+        }
+    }}
+}
+
+pub(super) fn hardware(st: Signal<State>, r: Region, view: &State, ops: bool) -> Element {
+    rsx! {
+        footer{dir:"ltr",
+            if !ops{{brand("plate",r)}}
+            div{class:"vents"}
+            span{class:"serial","BC-80  /  AI ROUTER"}
+            div{id:"tube",{tint(st,r,view)}}
+            i{class:"light","aria-hidden":"true"}
+        }
     }
 }
 fn lang_list(region: Region, route: &str) -> Element {
     let fallback = route.to_string();
     rsx! {
       nav{class:"menu-list regions","aria-label":region.w.region,
-         a{class:"auto",href:region.href(route),onclick:move |e|{e.prevent_default();bridge("auto",&fallback);},strong{"{region.w.auto}"}span{"◎"}}
+         a{class:"auto",href:region.href(route),onclick:move |e|{e.prevent_default();crate::ui::automatic(&fallback);},strong{"{region.w.auto}"}span{"◎"}}
          for m in REGIONS.iter().copied(){
           a{href:m.href(route),hreflang:m.tag,lang:m.tag,dir:m.direction(),"aria-current":active(region.code==m.code),
             onclick:move |_|{bridge("language",m.code);},
@@ -179,11 +220,37 @@ fn lang_list(region: Region, route: &str) -> Element {
       }
     }
 }
-fn command_list(region: Region) -> Element {
-    let label = region.w;
-    rsx! {div{class:"menu-list",for (slug,name) in region.navigation().into_iter().chain([("login",label.login),("register",label.register),("console",label.console)]){
-       a{href:region.href(slug),"{name}"}
-    }}}
+fn command_list(region: Region, view: &State, route: &str) -> Element {
+    let w = region.w;
+    let signed = !view.db.active.is_empty() || view.market.signed;
+    let account = if signed {
+        vec![("console/profile", w.settings), ("console", w.console)]
+    } else {
+        vec![
+            ("login", w.login),
+            ("register", w.register),
+            ("console", w.console),
+        ]
+    };
+    let current = if signed && route == "console/profile" {
+        route
+    } else {
+        route.split('/').next().unwrap_or_default()
+    };
+    rsx! {nav{class:"menu-list main-links","aria-label":w.menu,
+        for (slug,name) in region.navigation().into_iter().chain(account){
+            a{href:region.href(slug),"aria-current":active(current==slug),
+                if slug.is_empty(){
+                    svg{class:"bc-icon new-only",view_box:"0 0 24 24",fill:"none",stroke:"currentColor",stroke_width:"1.7",stroke_linejoin:"round","aria-hidden":"true",
+                        path{d:"M3 10 12 3l9 7v11h-6v-7H9v7H3Z"}
+                    }
+                }else{
+                    {icon(match slug {"models"=>"models","pricing"=>"coin","docs"=>"start","console"=>"overview",_=>"profile"},"new-only")}
+                }
+                "{name}"
+            }
+        }
+    }}
 }
 fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> Element {
     let label = region.w;
@@ -192,7 +259,7 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
     let run_label = if demo { label.run } else { label.trial };
     let (title, body) = match view.modal {
         Popup::Locale => (label.region, lang_list(region, route)),
-        Popup::Menu => (label.menu, command_list(region)),
+        Popup::Menu => (label.menu, command_list(region, view, route)),
         Popup::Picker => (
             label.choose,
             rsx! {div{class:"menu-list",
@@ -205,10 +272,11 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
         Popup::Help => (
             label.commands,
             rsx! {if demo{p{class:"subtext","{label.play_info}"}}div{class:"menu-list commands",
-              for (cmd,label) in [("route",run_label),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.classic),("green",label.tint),("modern",label.modern)]{
+              for (cmd,label) in [("route",run_label),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.classic),("green",label.tint)]{
                 button{onclick:move |_|{let mut s=st.write();s.open(Popup::None);s.command=cmd.to_string();execute(&mut s,region);},"{cmd}" small{"{label}"}}
               }
             }
+            p{class:"subtext",code{dir:"ltr","modern"} " · {label.modern}"}
             if demo{code{dir:"ltr","route deepseek-v4-flash --stable"}}
             else if let Some(offer)=view.market.current(){code{dir:"ltr","route {offer.id} --stable"}}},
         ),

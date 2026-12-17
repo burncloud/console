@@ -156,7 +156,7 @@ fn overview(st: Signal<State>, region: Region, view: &State) -> Element {
       div{class:"stats",for (name,amount) in items{div{small{"{name}"}b{dir:"ltr","{amount}"}}}}
       div{class:"chart",dir:"ltr",
         for (date,n) in days.into_iter().zip(counts){
-          button{title:"{date} · {n} Token",onclick:move |_|{bridge("go",&format!("{}?day={date}",region.href("console/usage")));},
+          button{title:"{date} · {n} Token",onclick:move |_|{bridge("go",&region.with_query("console/usage",&format!("day={date}")));},
            span{"{n}"}i{height:format!("{}%",n*67/scale)}small{{date.get(5..).unwrap_or_default()}}
           }
         }

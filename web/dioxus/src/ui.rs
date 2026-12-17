@@ -8,6 +8,10 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_name = burnBridge)]
     pub fn bridge(kind: &str, value: &str) -> String;
+    #[wasm_bindgen(js_namespace = appearance, js_name = set)]
+    fn apply_palette(colors: &str);
+    #[wasm_bindgen(js_name = browserRegion)]
+    fn browser_region() -> String;
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bridge(_kind: &str, _value: &str) -> String {
@@ -35,11 +39,75 @@ fn browser() -> Element {
         }
         (locale, route)
     });
+    use_hook(move || shortcuts(crate::catalog::REGIONS[locale]));
     if route == "ops" && !cfg!(feature = "preview") {
         return rsx! {crate::operator::Desk{locale}};
     }
     rsx! {crate::screen::App{locale,route}}
 }
+pub fn phosphor() -> bool {
+    crate::market::query("theme").as_deref() == Some("phosphor")
+}
+
+/// Save only the two color choices. The terminal is scoped to this address, even across tabs.
+pub fn palette(s: &State) {
+    bridge("theme", &format!("false,{},{}", s.light, s.green));
+    #[cfg(target_arch = "wasm32")]
+    if s.classic {
+        apply_palette(&format!("true,{},{}", s.light, s.green));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn shortcuts(r: Region) {
+    use wasm_bindgen::closure::Closure;
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let handler = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::own_aborting(
+        move |e: web_sys::KeyboardEvent| {
+            if e.ctrl_key() || e.meta_key() || e.alt_key() {
+                return;
+            }
+            let route = match e.key().as_str() {
+                "F1" => "",
+                "F2" => "models",
+                "F3" => "pricing",
+                "F4" => "docs",
+                _ => return,
+            };
+            e.stop_propagation();
+            if phosphor()
+                && web_sys::window()
+                    .and_then(|w| w.document())
+                    .is_none_or(|doc| doc.get_element_by_id("modal").is_none())
+            {
+                e.prevent_default();
+                go(r, route);
+            }
+        },
+    );
+    let _ = window.add_event_listener_with_callback_and_bool(
+        "keydown",
+        handler.into_js_value().unchecked_ref(),
+        true,
+    );
+}
+
+pub fn automatic(path: &str) {
+    #[cfg(target_arch = "wasm32")]
+    let code = browser_region();
+    #[cfg(target_arch = "wasm32")]
+    if let Some(region) = crate::catalog::REGIONS.iter().find(|r| r.code == code) {
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.remove_item("bc26:language");
+        }
+        go(*region, path);
+        return;
+    }
+    bridge("auto", path);
+}
+
 pub fn initial() -> State {
     let opts = bridge("appearance", "");
     let mut model = State {
@@ -53,12 +121,15 @@ pub fn initial() -> State {
         } else {
             crate::catalog::Store::default()
         },
-        classic: opts.contains('p'),
+        classic: phosphor(),
         light: opts.contains('d'),
         green: opts.contains('g'),
         day: bridge("filter", ""),
         ..State::default()
     };
+    if opts.contains('p') || model.classic {
+        palette(&model);
+    }
     if !cfg!(feature = "preview") {
         model.db.active.clear();
         model.recollect();
@@ -100,7 +171,16 @@ pub fn execute(st: &mut State, r: Region) {
         "models" | "pricing" | "docs" | "login" | "register" | "console" => go(r, verb),
         "history" => go(r, "console/usage"),
         "gpu" => st.open(Popup::Gpu),
-        "amber" | "green" | "modern" => {
+        "modern" if st.classic =>
+        {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(window) = web_sys::window() {
+                if let Ok(path) = window.location().pathname() {
+                    bridge("go", &path);
+                }
+            }
+        }
+        "amber" | "green" if st.classic => {
             st.theme(verb);
             st.command();
         }
