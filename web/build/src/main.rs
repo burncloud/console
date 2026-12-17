@@ -1,5 +1,6 @@
 //! Reproducible browser build with a local wasm-bindgen CLI and an external module loader.
 #![forbid(unsafe_code)]
+mod dioxus;
 use std::{
     env,
     ffi::OsString,
@@ -162,16 +163,20 @@ fn publish(
     execute: impl FnMut(&mut Command, &str) -> io::Result<Vec<u8>>,
 ) -> io::Result<()> {
     let (root, module) = match args {
+        [path] if Path::new(path).join("web/dioxus/Cargo.toml").is_file() => {
+            return dioxus::publish(Path::new(path), false, execute)
+        }
+        [mode, path] if mode == "--web" || mode == "--preview" => {
+            return dioxus::publish(Path::new(path), mode == "--preview", execute)
+        }
         [mode, path] if mode == "--package" => (path, None),
         [mode, path] if mode == "--console" => (path, Some("burncloud_console.wasm")),
         [path] if path != "--package" && path != "--console" => {
             (path, Some("burncloud_console_web.wasm"))
         }
-        _ => {
-            return Err(io::Error::other(
-                "usage: burncloud-console-build [--console | --package] DIRECTORY",
-            ))
-        }
+        _ => return Err(io::Error::other(
+            "usage: burncloud-console-build [--web | --preview | --console | --package] DIRECTORY",
+        )),
     };
     let root = Path::new(root).canonicalize()?;
     let destination = if module == Some("burncloud_console.wasm") {

@@ -1,0 +1,457 @@
+//! Signed-in customer pages. Only the shared Console client handles the protocol.
+//! The playground is deliberately local even in a live build.
+use crate::catalog::{dollars, Region, State, REGIONS};
+use crate::ui::{active, bridge, go, heading, icon, now};
+use burncloud_console_web::{
+    client::{Action, Client, Fault, Preference, Request},
+    time::{UnixMillis, UsageWindow, UtcOffset},
+};
+use dioxus::prelude::*;
+
+#[derive(Default)]
+struct Session {
+    api: Client,
+    waiting: bool,
+    error: Option<Fault>,
+    pending: Option<Change>,
+    prefix: String,
+    revealed: Option<String>,
+    generation: u64,
+    #[cfg(target_arch = "wasm32")]
+    guard: Option<Guard>,
+}
+
+#[derive(Clone, Copy)]
+enum Change {
+    Create,
+    Prefer(Preference),
+    Key(usize, bool),
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send(op: Request) -> Option<(u16, String)> {
+    let controller = web_sys::AbortController::new().ok()?;
+    let request = crate::network::prepare(&op, false, false, &controller).ok()?;
+    drop(op);
+    crate::network::fetch(&request, controller).await.ok()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn send(_: Request) -> std::future::Ready<Option<(u16, String)>> {
+    std::future::ready(None)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn reveal(mut session: Signal<Session>, key: String) {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(doc) = window.document().filter(|d| !d.hidden()) else {
+        return;
+    };
+    let generation = session.read().generation;
+    let hide = Closure::<dyn FnMut()>::own_aborting(move || {
+        if session.read().generation == generation {
+            session.write().revealed = None;
+        }
+    });
+    let Ok(timer) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+        hide.as_ref().unchecked_ref(),
+        60_000,
+    ) else {
+        return;
+    };
+    if doc
+        .add_event_listener_with_callback("visibilitychange", hide.as_ref().unchecked_ref())
+        .is_err()
+    {
+        window.clear_timeout_with_handle(timer);
+        return;
+    }
+    let mut state = session.write();
+    state.guard = Some(Guard { hide, timer });
+    state.revealed = Some(key);
+}
+#[cfg(target_arch = "wasm32")]
+struct Guard {
+    hide: wasm_bindgen::closure::Closure<dyn FnMut()>,
+    timer: i32,
+}
+#[cfg(target_arch = "wasm32")]
+impl Drop for Guard {
+    fn drop(&mut self) {
+        use wasm_bindgen::JsCast;
+        if let Some(w) = web_sys::window() {
+            w.clear_timeout_with_handle(self.timer);
+            if let Some(doc) = w.document() {
+                let _ = doc.remove_event_listener_with_callback(
+                    "visibilitychange",
+                    self.hide.as_ref().unchecked_ref(),
+                );
+            }
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn reveal(_: Signal<Session>, _: String) {}
+
+async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fault> {
+    let op = session.write().api.request(action)?;
+    let id = op.id;
+    let Some((status, body)) = send(op).await else {
+        session.write().api.abort_for(id);
+        return Err(Fault::Protocol);
+    };
+    session.write().api.receive_for(id, status, &body)?;
+    let plaintext = session.write().api.take_plaintext();
+    if let Some(key) = plaintext {
+        reveal(session, key);
+    }
+    Ok(())
+}
+
+fn start(
+    mut session: Signal<Session>,
+    r: Region,
+    actions: Vec<Action>,
+    next: Option<&'static str>,
+) {
+    {
+        let mut data = session.write();
+        if data.waiting {
+            return;
+        }
+        data.generation = data.generation.wrapping_add(1);
+        data.revealed = None;
+        data.waiting = true;
+        data.error = None;
+        data.pending = None;
+        data.prefix.clear();
+    }
+    spawn(async move {
+        for action in actions {
+            if let Err(fault) = transact(session, action).await {
+                let mut data = session.write();
+                data.waiting = false;
+                data.error = Some(fault);
+                return;
+            }
+        }
+        if let Some(dest) = next {
+            go(r, dest);
+        }
+        session.write().waiting = false;
+    });
+}
+
+fn load(session: Signal<Session>, r: Region, slug: &str) {
+    let mut actions = vec![Action::Session];
+    let window = UsageWindow::Last7Days;
+    let offset = bridge("offset", "")
+        .parse()
+        .ok()
+        .and_then(UtcOffset::from_minutes);
+    let now = UnixMillis(now());
+    match slug {
+        "console/keys" => actions.push(Action::Keys(0)),
+        "console/profile" => actions.push(Action::Preference),
+        "console/play" => {}
+        _ => {
+            actions.push(Action::Balance);
+            if let Some(offset) = offset {
+                actions.push(Action::Usage {
+                    window,
+                    offset,
+                    now,
+                });
+                actions.push(Action::Ledger {
+                    window,
+                    offset,
+                    now,
+                });
+            }
+            if slug == "console" {
+                actions.push(Action::Prices);
+            }
+        }
+    }
+    start(session, r, actions, None);
+}
+
+#[component]
+pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
+    let r = REGIONS[locale];
+    let label = r.w;
+    let session = use_signal(Session::default);
+    let path = route.clone();
+    use_effect(move || {
+        if path.starts_with("console") {
+            load(session, r, &path);
+        }
+    });
+    let state = session.read();
+    let login = matches!(route.as_str(), "login" | "register");
+    let prompt = match state.error {
+        Some(Fault::Unauthorized | Fault::Invalid) if login => label.sign_error,
+        Some(Fault::Unauthorized) => label.signin,
+        Some(Fault::RateLimited) => label.retry,
+        Some(_) => label.api_error,
+        None if state.waiting => "…",
+        None => "",
+    };
+    if login {
+        return auth(session, r, &st.read(), route == "register", prompt);
+    }
+    let Some(user) = state.api.username() else {
+        return rsx! {section{class:"page",{heading(label.console,"CONTROL ROOM")}
+          p{role:"status","{prompt}"}
+          div{class:"actions",
+           a{class:"primary",href:r.href("login"),"{label.login}"}
+           a{class:"link",href:r.href("register"),"{label.register}"}
+           a{class:"link",href:r.href(&route),"{label.refresh}"}
+          }
+        }};
+    };
+    let body = match route.as_str() {
+        "console/keys" => keys(session, r, &state),
+        "console/profile" => settings(session, r, &state),
+        "console/play" => crate::console::play(st, r, &st.read()),
+        _ => statement(session, r, &state, route == "console"),
+    };
+    rsx! {
+     section{class:"page",
+      {heading(label.console,"CONTROL ROOM")}
+      div{class:"banner",
+        bdi{"{user}"}span{role:"status","{prompt}"}
+        button{class:"link",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::Logout],Some("login")),"{label.logout}"}
+      }
+      div{class:"pane",
+       nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
+         a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
+       }}
+       div{class:"dash",{body}
+         {confirmation(session,r,&state)}
+         a{class:"link",href:r.href(&route),"{label.refresh}"}
+       }
+      }
+     }
+    }
+}
+
+fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt: &str) -> Element {
+    let label = r.w;
+    let image = if !view.classic {
+        "/console-glass.svg"
+    } else if view.green {
+        "/terminal.svg"
+    } else {
+        "/terminal-amber.svg"
+    };
+    let autocomplete = if signup {
+        "new-password"
+    } else {
+        "current-password"
+    };
+    let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
+    rsx! {
+      section{class:"auth",
+       div{class:"auth-art",img{id:"computer",src:image,alt:"BurnCloud"}}
+       div{class:"auth-panel",
+        div{class:"tabs",a{href:r.href("login"),"aria-current":active(!signup),"{label.login}"}a{href:r.href("register"),"aria-current":active(signup),"{label.register}"}}
+        h1{if signup{"{label.signup}"}else{"{label.signin}"}}
+        form{id:"auth",method:"post",onsubmit:move |ev|{
+            ev.prevent_default();
+            let values=ev.values();
+            let field=|k:&str|values.get(k).and_then(|v|v.first()).cloned().unwrap_or_default();
+            let username=field("username");
+            let password=field("password");
+            #[cfg(target_arch="wasm32")]
+            {
+                use wasm_bindgen::JsCast;
+                if let Some(input)=web_sys::window().and_then(|w|w.document()).and_then(|d|d.get_element_by_id("password")).and_then(|e|e.dyn_into::<web_sys::HtmlInputElement>().ok()){
+                    input.set_value("");
+                }
+            }
+            let action=if signup{Action::Register{username,password}}else{Action::Login{username,password}};
+            start(session,r,vec![action],Some("console"));
+        },
+          label{"{label.username}" input{name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"3–96 · a–z A–Z 0–9 _ - @ ."}}
+          label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"10–256 B"}}
+          div{id:"hint",role:"status","{prompt}"}
+          button{r#type:"submit",class:"primary",disabled,if signup{"{label.register}"}else{"{label.login}"}}
+        }
+       }
+      }
+    }
+}
+
+fn signed(amount: i64) -> String {
+    let sign = if amount < 0 { "−" } else { "" };
+    format!("{sign}{}", dollars(amount.unsigned_abs()))
+}
+fn statement(session: Signal<Session>, r: Region, state: &Session, overview: bool) -> Element {
+    let label = r.w;
+    let api = &state.api;
+    let usage = api.usage(UsageWindow::Last7Days);
+    let values = [
+        (label.funds, api.available().map(signed)),
+        (label.held, api.held().map(dollars)),
+        (label.usage, usage.map(|u| dollars(u.amount))),
+    ];
+    rsx! {
+      h2{"{label.week}"}
+      div{class:"stats",
+        for (title,total) in values{
+           div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
+        }
+      }
+      if let Some(u)=usage{
+        div{class:"facts",
+           div{span{"{label.requests}"}b{"{u.requests}"}}
+           div{span{"{label.input} · Token"}b{"{u.input_tokens}"}}
+           div{span{"{label.output} · Token"}b{"{u.output_tokens}"}}
+        }
+      }
+      h2{"{label.recent}"}
+      div{class:"records",
+        for item in api.ledger(){
+          details{
+            summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
+            code{dir:"ltr","{item.at} · {item.reference}"}
+            if let Some(input)=item.input_tokens{p{"{label.input} · {input}"}}
+            if let Some(output)=item.output_tokens{p{"{label.output} · {output}"}}
+          }
+        }
+      }
+      div{class:"actions",dir:"ltr",
+        if api.has_prev(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::PrevLedger],None),"←"}}
+        if api.has_next(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::NextLedger],None),"→"}}
+      }
+      if overview{
+        h2{"{label.pricing} · USD / 1M Token"}
+        div{class:"records",
+          for rate in api.prices(){
+            details{summary{bdi{"{rate.model} · {rate.channel}"}}
+              p{"{label.input} · "{dollars(rate.input)}}
+              p{"Cache · "{dollars(rate.cached_input)}}
+              p{"{label.output} · "{dollars(rate.output)}}
+            }
+          }
+        }
+      }
+    }
+}
+
+fn index(preference: Preference) -> usize {
+    match preference {
+        Preference::Cheapest => 0,
+        Preference::Stable => 1,
+        Preference::Quality => 2,
+    }
+}
+fn settings(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+    let label = r.w;
+    rsx! {
+       h2{"{label.settings}"}
+       p{dir:"ltr",class:"subtext",{state.api.account().unwrap_or_default()}}
+       h2{"{label.priority}"}
+       div{class:"tabs",
+        for choice in [Preference::Cheapest,Preference::Stable,Preference::Quality]{
+           button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting,
+            onclick:move |_|session.write().pending=Some(Change::Prefer(choice)),{r.plan(index(choice))}}
+        }
+       }
+    }
+}
+fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+    let label = r.w;
+    let page = state.api.key_page();
+    let disabled = state.waiting || state.revealed.is_some();
+    rsx! {
+        div{class:"table-head",h2{"{label.keys}"}
+           button{class:"primary",disabled,onclick:move |_|session.write().pending=Some(Change::Create),"{label.create_key}"}
+        }
+        if let Some(key)=state.revealed.as_deref(){
+            div{class:"prompt",p{"{label.hide_hint}"}code{dir:"ltr","{key}"}
+             button{class:"outline",onclick:move |_|session.write().revealed=None,"{label.close}"}}
+        }
+        for (i,info) in state.api.keys().iter().enumerate(){
+           div{class:"table-head",
+             bdi{"{info.prefix}… · {info.status}"}
+             if info.status=="active"{
+               for (disable,title) in [(true,label.disable),(false,label.revoke)]{
+                 button{class:"link",disabled,onclick:move |_|{
+                    let mut data=session.write();
+                    data.pending=Some(Change::Key(i,disable));data.prefix.clear();
+                 },"{title}"}
+               }
+             }
+           }
+        }
+        div{class:"actions",dir:"ltr",
+          if page>0{button{class:"outline",disabled,onclick:move |_|start(session,r,vec![Action::Keys(page-1)],None),"←"}}
+          if state.api.more_keys(){button{class:"outline",disabled,onclick:move |_|start(session,r,vec![Action::Keys(page.saturating_add(1))],None),"→"}}
+        }
+    }
+}
+fn confirm(session: Signal<Session>, r: Region, change: Change) {
+    let actions = match change {
+        Change::Create => vec![Action::Issue, Action::Keys(0)],
+        Change::Prefer(choice) => vec![Action::SetPreference(choice)],
+        Change::Key(i, disable) => {
+            let data = session.read();
+            let Some(key) = data.api.keys().get(i) else {
+                return;
+            };
+            let key_id = key.key_id.clone();
+            let prefix = data.prefix.clone();
+            if disable {
+                vec![Action::Disable { key_id, prefix }]
+            } else {
+                vec![Action::Revoke { key_id, prefix }]
+            }
+        }
+    };
+    start(session, r, actions, None);
+}
+fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+    let label = r.w;
+    let Some(change) = state.pending else {
+        return rsx! {};
+    };
+    let (text, prefix) = match change {
+        Change::Create => (label.create_key, None),
+        Change::Prefer(policy) => (r.plan(index(policy)), None),
+        Change::Key(i, disable) => {
+            let Some(key) = state.api.keys().get(i) else {
+                return rsx! {};
+            };
+            (
+                if disable { label.disable } else { label.revoke },
+                Some(&key.prefix),
+            )
+        }
+    };
+    let disabled = state.waiting || prefix.is_some_and(|p| p != &state.prefix);
+    rsx! {
+      div{class:"prompt",
+        h2{"{text}"}
+        if let Some(value)=prefix{
+           label{dir:"ltr","{value} → " input{value:"{state.prefix}",maxlength:8,autocomplete:"off",oninput:move |evt|session.write().prefix=evt.value()}}
+        }
+        div{class:"actions",
+         button{class:"primary",disabled,onclick:move |_|confirm(session,r,change),"{label.confirm}"}
+         button{class:"outline",onclick:move |_|session.write().pending=None,"{label.close}"}
+        }
+      }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn display_negative_balance_without_rounding() {
+        assert_eq!(signed(-1), "−$0.000000001");
+        assert_eq!(signed(i64::MIN), "−$9223372036.854775808");
+    }
+}

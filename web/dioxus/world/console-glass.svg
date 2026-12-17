@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 535" fill="none">
+  <defs>
+    <radialGradient id="field"><stop stop-color="#1c69ff" stop-opacity=".6"/><stop offset="1" stop-color="#2d6bff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="planes" x1=".18" y1=".08" x2=".78" y2=".98">
+      <stop stop-color="#53c6ff" stop-opacity=".76"/><stop offset=".35" stop-color="#2364ec" stop-opacity=".86"/><stop offset=".72" stop-color="#222798" stop-opacity=".9"/><stop offset="1" stop-color="#7466ff" stop-opacity=".95"/>
+    </linearGradient>
+    <linearGradient id="face"><stop stop-color="#497dff"/><stop offset=".07" stop-color="#1652b5"/><stop offset=".46" stop-color="#3c70fe"/><stop offset=".5" stop-color="#6be9ff"/><stop offset=".54" stop-color="#5569fe"/><stop offset=".86" stop-color="#262998"/><stop offset="1" stop-color="#7560f8"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1=".2" x2="1" y2=".55"><stop stop-color="#ccfaff"/><stop offset=".64" stop-color="#59adff"/><stop offset="1" stop-color="#d1caff"/></linearGradient>
+    <linearGradient id="shards" x1=".15" y1=".2" x2=".77" y2=".6">
+      <stop stop-color="white" stop-opacity=".28"/><stop offset=".3" stop-color="#85ffff" stop-opacity=".05"/><stop offset=".32" stop-color="white" stop-opacity=".25"/><stop offset=".43" stop-color="white" stop-opacity=".05"/><stop offset="1" stop-color="#3993ff" stop-opacity=".08"/>
+    </linearGradient>
+    <pattern id="board" width="29" height="16" patternUnits="userSpaceOnUse"><path d="M14.5 0 29 8 14.5 16 0 8Z" stroke="#4f88ff" stroke-width=".5"/><circle cx="14.5" r="1.3" fill="#67b2fc"/></pattern>
+    <radialGradient id="fade"><stop offset=".22" stop-color="white"/><stop offset="1" stop-color="#000"/></radialGradient>
+    <mask id="fader"><ellipse cx="330" cy="322" rx="328" ry="210" fill="url(#fade)"/></mask>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+    <path id="tile" d="M150 205Q126 191 150 177L306 91Q330 78 354 91L510 177Q534 191 510 205L354 293Q330 306 306 293Z"/>
+    <g id="chip">
+      <path d="M138 191v20q0 7 12 14l156 88q24 13 48 0l156-88q12-7 12-14v-20Z" fill="url(#face)" stroke="url(#edge)" stroke-width="1.1"/>
+      <use href="#tile" fill="url(#planes)" stroke="url(#edge)" stroke-width="2.4"/>
+      <use href="#tile" fill="url(#shards)" transform="translate(13.2 7.64) scale(.96)" stroke="#eefaff" stroke-width=".65"/>
+      <path d="m166 201 147 83q17 9 34 0l147-83q17-10 0-19L347 100q-17-9-34 0l-147 82q-17 9 0 19" stroke="#c9f3ff" stroke-opacity=".8" stroke-width=".8"/>
+    </g>
+    <g id="tracks" stroke="#588eff" stroke-width="1.25">
+      <path d="m228 315-75 42H90l-65 35m224-65-76 42h-46l-98 55m233-81-66 37-3 26-69 39m150-93-68 38v24l-69 39"/>
+      <path d="M214 300h-44l-72-40H34m194 23-106-59H76m108 74-46 26H66m176-47-70-40v-38" stroke="#84c4ff"/>
+      <g fill="#c6f3ff" stroke-width="2"><circle cx="90" cy="357" r="3.3"/><circle cx="193" cy="406" r="4"/><circle cx="66" cy="324" r="4"/><circle cx="172" cy="199" r="3.5"/><circle cx="76" cy="224" r="3"/><circle cx="173" cy="369" r="3"/></g>
+    </g>
+    <g id="print" stroke="#ebfbff" stroke-width="5.7" stroke-linecap="round">
+      <path d="M-79 7v-13a79 79 0 0 1 158 0v20M-77 27q1 9 6 17M-61-33a67 67 0 0 1 128 28v22q0 18 7 25M-67-13v23q0 29 21 56"/>
+      <path d="M-54 7V-6a54 54 0 1 1 108 1v22q0 24 9 39M-52 25q5 27 26 49M-40-17a42 42 0 0 1 82 11v21q0 30 12 48M-42 0v8q0 41 36 73"/>
+      <path d="M-29-5a29 29 0 1 1 58 0v21q0 33 15 56M-29 11q0 40 41 70M-16-3a16 16 0 0 1 32 0v11M16 22q1 32 15 54M-16 10q0 30 23 49M0-4v15q0 16 6 25"/>
+    </g>
+  </defs>
+  <ellipse cx="330" cy="288" rx="316" ry="246" fill="url(#field)"/>
+  <rect y="102" width="660" height="430" fill="url(#board)" mask="url(#fader)"/>
+  <g opacity=".75"><use href="#tracks"/><use href="#tracks" transform="translate(660) scale(-1 1)"/></g>
+  <g opacity=".42" stroke="#699eff"><path d="M330 46v391M138 165v168M522 159v174" stroke-dasharray="4 5"/><ellipse cx="330" cy="321" rx="247" ry="134"/><ellipse cx="330" cy="321" rx="265" ry="145" stroke-dasharray="2 8"/></g>
+  <use href="#chip" y="126" opacity=".83"/>
+  <use href="#tile" y="98" fill="none" stroke="#55ccff" stroke-width="4" filter="url(#soft)"/>
+  <use href="#tile" y="98" fill="#1f57df" fill-opacity=".32" stroke="#5ec9ff" stroke-width="1.4"/>
+  <use href="#chip" y="67" opacity=".8"/>
+  <use href="#tile" y="43" fill="#477aff" fill-opacity=".57" stroke="#a6ecff" stroke-width="3" filter="url(#soft)"/>
+  <use href="#chip"/>
+  <g transform="translate(330 190) scale(1.06 .82)">
+    <use href="#print" filter="url(#soft)"/><use href="#print"/>
+  </g>
+  <g fill="#b5edff"><circle cx="138" cy="165" r="3"/><circle cx="522" cy="159" r="3"/><circle cx="330" cy="46" r="3"/><path d="m216 138-2-17-3 17-25 2 25 3 3 16 2-16 22-3Z"/></g>
+  <circle cx="214" cy="140" r="9" fill="#dffaff" filter="url(#soft)"/>
+</svg>

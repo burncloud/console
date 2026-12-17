@@ -1,0 +1,183 @@
+//! Signals, platform events and the web entry point shared with the static renderer.
+use crate::catalog::{Call, Popup, Region, State, MODELS, PLANS};
+use dioxus::prelude::*;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = burnBridge)]
+    pub fn bridge(kind: &str, value: &str) -> String;
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn bridge(_kind: &str, _value: &str) -> String {
+    String::new()
+}
+#[cfg(target_arch = "wasm32")]
+pub fn launch() {
+    dioxus_web::launch::launch_cfg(browser, dioxus_web::Config::new());
+}
+#[cfg(target_arch = "wasm32")]
+fn browser() -> Element {
+    let (locale, route) = use_hook(|| {
+        let mut locale = 0;
+        let mut route = String::new();
+        if let Some(main) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|doc| doc.get_element_by_id("main"))
+        {
+            locale = main
+                .get_attribute("data-region")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or_default();
+            route = main.get_attribute("data-route").unwrap_or_default();
+            main.set_text_content(None);
+        }
+        (locale, route)
+    });
+    rsx! {crate::screen::App{locale,route}}
+}
+pub fn initial() -> State {
+    let opts = bridge("appearance", "");
+    let mut model = State {
+        email: "demo@example.com".into(),
+        gpu: ["8".into(), "24".into()],
+        counts: ["1000000".into(), "250000".into()],
+        key_name: "Development".into(),
+        db: serde_json::from_str(&bridge("load", "")).unwrap_or_default(),
+        classic: opts.contains('p'),
+        light: opts.contains('d'),
+        green: opts.contains('g'),
+        day: bridge("filter", ""),
+        ..State::default()
+    };
+    if !cfg!(feature = "preview") {
+        model.db.active.clear();
+        model.recollect();
+        return model;
+    }
+    model.db.accounts.entry(String::new()).or_insert_with(|| {
+        let mut demo = crate::catalog::Account::default();
+        for i in 0..22_usize {
+            demo.logs.push(Call {
+                day: bridge("day", &(i * 7 / 22).to_string()),
+                model: [0, 5, 2, 1, 0, 8, 4][i % 7],
+                x: 660 + i as u64 * 37,
+                y: 140 + (i as u64 * 349) % 710,
+                plan: i % 3,
+            });
+        }
+        demo
+    });
+    model.recollect();
+    model
+}
+pub fn copy(mut st: Signal<State>, label: &str, content: &str) {
+    if bridge("copy", content) == "ok" {
+        st.write().status = label.into();
+    } else {
+        let mut s = st.write();
+        content.clone_into(&mut s.copy);
+        s.open(Popup::ManualCopy);
+    }
+}
+pub fn go(r: Region, slug: &str) {
+    bridge("go", &r.href(slug));
+}
+pub fn execute(st: &mut State, r: Region) {
+    let cmd = st.command.clone();
+    let mut args = cmd.split_whitespace();
+    let verb = args.next().unwrap_or_default();
+    match verb {
+        "models" | "pricing" | "docs" | "login" | "register" | "console" => go(r, verb),
+        "history" => go(r, "console/usage"),
+        "gpu" => st.open(Popup::Gpu),
+        "amber" | "green" | "modern" => {
+            st.theme(verb);
+            st.command();
+        }
+        "route" | "model" => {
+            if let Some(id) = args.next() {
+                let Some(index) = MODELS.iter().position(|m| m.id == id) else {
+                    st.open(Popup::Help);
+                    return;
+                };
+                let scheme = args.next().map(|raw| raw.trim_start_matches("--"));
+                if args.next().is_some() {
+                    st.open(Popup::Help);
+                    return;
+                }
+                if let Some(name) = scheme {
+                    let Some(i) = PLANS
+                        .iter()
+                        .position(|&n| n == name || n == "cheapest" && name == "cost")
+                    else {
+                        st.open(Popup::Help);
+                        return;
+                    };
+                    st.choose_plan(i);
+                }
+                st.model_choice(index);
+            }
+            if verb == "route" {
+                run(st);
+            }
+        }
+        _ => st.open(Popup::Help),
+    }
+}
+pub fn run(st: &mut State) {
+    st.simulate(1000, 250);
+    st.open(Popup::Receipt);
+    bridge("scan", "");
+}
+pub fn now() -> u64 {
+    bridge("now", "").parse().unwrap_or_default()
+}
+pub fn copy_button(
+    st: Signal<State>,
+    title: &'static str,
+    done: &'static str,
+    content: String,
+) -> Element {
+    rsx! {button{class:"link",onclick:move |_|copy(st,done,&content),"{title}"}}
+}
+pub fn input_button(
+    mut st: Signal<State>,
+    class: &'static str,
+    txt: &'static str,
+    popup: Popup,
+) -> Element {
+    rsx! {button{r#type:"button",class,onclick:move |_|st.write().open(popup),"{txt}"}}
+}
+pub fn brand(class: &'static str, r: Region) -> Element {
+    rsx! {a{class,href:r.href(""),"aria-label":format!("BurnCloud {}",r.w.home),i{class:"brand-image","aria-hidden":"true"} if class=="brand"{span{class:"brand-name","aria-hidden":"true","BurnCloud"}}else{"BurnCloud"}}}
+}
+pub fn icon(name: &str, extra: &str) -> Element {
+    rsx! {svg{class:"bc-icon {extra}",view_box:"0 0 24 24","aria-hidden":"true",fill:"none",stroke:"currentColor",stroke_width:"1.7",stroke_linecap:"round",stroke_linejoin:"round",r#use{href:"/symbols.svg#i-{name}"}}}
+}
+pub fn mark(i: usize) -> Element {
+    let art = MODELS[i].art;
+    rsx! {
+      svg{class:"sigil classic-sigil",view_box:"0 0 16 16","aria-hidden":"true",fill:"currentColor",r#use{href:"/symbols.svg#pixel-{art}"}}
+      svg{class:"sigil modern-sigil art-{art}",view_box:"0 0 24 24","aria-hidden":"true",fill:"currentColor",r#use{href:"/symbols.svg#{art}"}}
+    }
+}
+pub fn selector(mut st: Signal<State>, r: Region, i: usize) -> Element {
+    let m = MODELS[i];
+    rsx! {button{r#type:"button",class:"selectmodel","aria-label":format!("{} · {}",r.w.choose,m.name),onclick:move |_|st.write().open(Popup::Picker),{mark(i)}span{dir:"ltr","{m.name}"}}}
+}
+pub fn heading(n: &str, term: &str) -> Element {
+    rsx! {div{class:"heading",h1{"{n}"}span{lang:"en","{term}"}}}
+}
+pub fn active(ok: bool) -> Option<&'static str> {
+    ok.then_some("page")
+}
+pub fn plan_buttons(mut st: Signal<State>, r: Region, selected: usize) -> Element {
+    let l = r.w;
+    rsx! {div{class:"pick",role:"group","aria-label":l.route,
+      for (i,(key,more)) in [("coin",l.cheap),("stable",l.uptime),("gem",l.best)].into_iter().enumerate(){
+       button{"aria-pressed":(selected==i).to_string(),onclick:move |_|st.write().choose_plan(i),{icon(key,"new-only")}{r.plan(i)}span{class:"touch-details","{more}"}}
+      }
+    }}
+}
