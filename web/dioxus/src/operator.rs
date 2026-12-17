@@ -1,4 +1,5 @@
 //! Operations uses its own host and cookie. No customer data or operator session is persisted here.
+mod actions;
 use crate::catalog::{Region, REGIONS};
 use crate::ui::{initial, now};
 use burncloud_console_web::client::Request;
@@ -150,6 +151,8 @@ struct Panel {
     page: u32,
     days: u8,
     filters: BTreeMap<&'static str, String>,
+    pending: Option<actions::Draft>,
+    receipt: Value,
     reply: Value,
     filter: String,
 }
@@ -270,6 +273,8 @@ fn open(mut st: Signal<Panel>, tab: &'static str, page: u32) {
             panel.filters.clear();
             panel.filter.clear();
         }
+        panel.pending = None;
+        panel.receipt = Value::Null;
         panel.page = page;
         panel.selected = tab;
         panel.status = 0;
@@ -383,7 +388,9 @@ fn display(key: &str, value: &Value) -> String {
         .map_or_else(|| value.to_string(), str::to_owned);
     if matches!(
         key,
-        "charged"
+        "price_in"
+            | "price_out"
+            | "charged"
             | "available"
             | "deposited"
             | "held"
@@ -406,12 +413,12 @@ fn fields(value: &Value) -> Element {
     rsx! {div{class:"facts",style:"grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))",
         for (key,item) in obj.iter().filter(|(_,v)|!v.is_array() && !v.is_object()){
             div{style:"min-width:0;overflow-wrap:anywhere",
-                span{"{key}"} bdi{dir:"auto",{display(key,item)}}
+                span{"{key}"} bdi{dir:"auto",{display(if key=="cached" && obj.contains_key("price_in"){"price_in"}else{key},item)}}
             }
         }
     }}
 }
-fn records(label: &str, rows: &[Value], term: &str) -> Element {
+fn records(st: Signal<Panel>, r: Region, label: &str, rows: &[Value], term: &str) -> Element {
     let list = rows
         .iter()
         .filter(|item| term.is_empty() || item.to_string().to_lowercase().contains(term))
@@ -422,6 +429,7 @@ fn records(label: &str, rows: &[Value], term: &str) -> Element {
             for item in list{
                 article{style:"padding:1em 0;border-bottom:1px solid var(--line);min-width:0",
                     {fields(item)}
+                    {actions::buttons(st,r,item)}
                     if let Some(obj)=item.as_object(){
                      for (name,nested) in obj.iter().filter(|(_,v)|v.is_object()){
                         h4{"{name}"}{fields(nested)}
@@ -432,10 +440,10 @@ fn records(label: &str, rows: &[Value], term: &str) -> Element {
         }
     }
 }
-fn result(data: &Value, term: &str) -> Element {
+fn result(st: Signal<Panel>, r: Region, data: &Value, term: &str) -> Element {
     let filter = term.trim().to_lowercase();
     if let Some(rows) = data.as_array() {
-        return records("Items", rows, &filter);
+        return records(st, r, "Items", rows, &filter);
     }
     let Some(obj) = data.as_object() else {
         return rsx! {};
@@ -443,13 +451,16 @@ fn result(data: &Value, term: &str) -> Element {
     rsx! {
         {fields(data)}
         for (name,value) in obj{
-            if let Some(rows)=value.as_array(){{records(name,rows,&filter)}}
+            if let Some(rows)=value.as_array(){{records(st,r,name,rows,&filter)}}
             else if value.is_object(){h3{"{name}"}{fields(value)}}
         }
     }
 }
 fn report(mut st: Signal<Panel>, r: Region, s: &Panel, tab: Tab) -> Element {
     let w = r.w;
+    if let Some(d) = &s.pending {
+        return actions::edit(st, r, d);
+    }
     let name = tab.path;
     let page = s.page;
     let inputs: &[&'static str] = match name {
@@ -461,6 +472,9 @@ fn report(mut st: Signal<Panel>, r: Region, s: &Panel, tab: Tab) -> Element {
     let more = s.reply["more"].as_bool().unwrap_or(false);
     rsx! {
         div{class:"table-head",h2{{tab.title(r)}}button{class:"outline",disabled:s.busy,onclick:move |_|open(st,name,0),"{w.refresh}"}}
+        if !s.receipt.is_null(){div{id:"ops-receipt",role:"status",h3{{local(r,"Server receipt","服务器回执")}}{fields(&s.receipt)}}}
+        if name=="price-reviews"{button{class:"link",disabled:s.busy,onclick:move|_|open(st,"prices",0),{local(r,"Review candidate prices →","查看并审批候选价格 →")}}}
+        if name=="prices"{p{"USD · 1M Token"}}
         if matches!(name,"stats"|"reports/audit"|"reports/failures"){
             div{class:"tabs",for n in [1,7,30]{
                 button{disabled:s.busy,"aria-pressed":(s.days()==n).to_string(),onclick:move |_|{st.write().days=n;open(st,name,0);},"{n}d"}
@@ -474,7 +488,7 @@ fn report(mut st: Signal<Panel>, r: Region, s: &Panel, tab: Tab) -> Element {
         }
         if !s.reply.is_null(){
             input{r#type:"search",style:"width:100%",placeholder:local(r,"Filter this page","筛选本页"),value:"{s.filter}",oninput:move|e|st.write().filter=e.value()}
-            {result(&s.reply,&s.filter)}
+            {result(st,r,&s.reply,&s.filter)}
         }
         div{class:"actions",
             if page>0{button{class:"link",disabled:s.busy,onclick:move |_|open(st,name,page-1),"← {w.previous}"}}
@@ -520,7 +534,7 @@ pub fn Desk(locale: usize) -> Element {
                         p{role:"status","{message}"}
                         div{class:"pane",
                             nav{class:"side",for entry in tabs(&s.profile){
-                                button{class:"link","data-tab":entry.path,disabled:s.busy,"aria-current":crate::ui::active(tab.path==entry.path),
+                                button{class:"link",style:"min-width:0;overflow-wrap:anywhere;white-space:normal;padding:.48em .22em;min-height:44px;grid-column:span 2","data-tab":entry.path,disabled:s.busy,"aria-current":crate::ui::active(tab.path==entry.path),
                                     onclick:move |_|open(st,entry.path,0),{entry.title(r)}}
                             }}
                             div{class:"dash",style:"min-width:0",{report(st,r,&s,tab)}}
