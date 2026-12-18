@@ -1,5 +1,5 @@
 //! Signals, platform events and the web entry point shared with the static renderer.
-use crate::catalog::{Call, Popup, Region, State, MODELS, PLANS};
+use crate::catalog::{Call, Popup, Region, State, MODELS};
 use dioxus::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -151,14 +151,36 @@ pub fn initial() -> State {
     model.recollect();
     model
 }
-pub fn copy(mut st: Signal<State>, label: &str, content: &str) {
-    if bridge("copy", content) == "ok" {
-        st.write().status = label.into();
-    } else {
-        let mut s = st.write();
-        content.clone_into(&mut s.copy);
-        s.open(Popup::ManualCopy);
+#[cfg(target_arch = "wasm32")]
+async fn write_clipboard(content: &str) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let clipboard = window.navigator().clipboard();
+    if clipboard.is_null() || clipboard.is_undefined() {
+        return false;
     }
+    wasm_bindgen_futures::JsFuture::from(clipboard.write_text(content))
+        .await
+        .is_ok()
+}
+#[cfg(not(target_arch = "wasm32"))]
+async fn write_clipboard(_content: &str) -> bool {
+    std::future::ready(false).await
+}
+
+fn copy(mut st: Signal<State>, label: &'static str, content: String) {
+    st.write().status.clear();
+    spawn(async move {
+        let copied = write_clipboard(&content).await;
+        let mut state = st.write();
+        if copied {
+            state.status = label.into();
+        } else {
+            state.copy = content;
+            state.open(Popup::ManualCopy);
+        }
+    });
 }
 pub fn go(r: Region, slug: &str) {
     bridge("go", &r.href(slug));
@@ -198,20 +220,9 @@ pub fn execute(st: &mut State, r: Region) {
                     st.open(Popup::Help);
                     return;
                 };
-                let scheme = args.next().map(|raw| raw.trim_start_matches("--"));
                 if args.next().is_some() {
                     st.open(Popup::Help);
                     return;
-                }
-                if let Some(name) = scheme {
-                    let Some(i) = PLANS
-                        .iter()
-                        .position(|&n| n == name || n == "cheapest" && name == "cost")
-                    else {
-                        st.open(Popup::Help);
-                        return;
-                    };
-                    st.choose_plan(i);
                 }
                 if cfg!(feature = "preview") {
                     st.model_choice(index);
@@ -245,7 +256,7 @@ pub fn copy_button(
     done: &'static str,
     content: String,
 ) -> Element {
-    rsx! {button{class:"link",onclick:move |_|copy(st,done,&content),"{title}"}}
+    rsx! {button{class:"link",onclick:move |_|copy(st,done,content.clone()),"{title}"}}
 }
 pub fn input_button(
     mut st: Signal<State>,

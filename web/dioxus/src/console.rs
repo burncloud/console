@@ -263,7 +263,7 @@ pub fn new_key(mut st: Signal<State>, region: Region, view: &State) -> Element {
 fn settings(st: Signal<State>, region: Region, view: &State) -> Element {
     let label = region.w;
     rsx! {
-     h2{"{label.settings}"}h3{"{label.route}"}{plan_buttons(st,region,view.plan())}
+     h2{"{label.settings}"}h3{"{label.priority}"}p{class:"subtext","{label.routing_help}"}{plan_buttons(st,region,view.plan())}
      p{class:"subtext","{label.play_info}"}a{class:"link",href:region.href("models"),"{label.saved} · "{view.account.stars.iter().filter(|b|**b).count().to_string()}}
      h3{"{label.demo}"}
      div{class:"actions",if view.db.active.is_empty(){a{class:"primary",href:region.href("login"),"{label.login}"}a{class:"link",href:region.href("register"),"{label.register}"}}{input_button(st,"link",label.clear,Popup::Clear)}}

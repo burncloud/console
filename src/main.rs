@@ -234,14 +234,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .acquire_timeout(Duration::from_secs(4))
         .connect(&config.identity)
         .await?;
+    let origin = customer_origin(config.customer_origin, listener.local_addr()?.port())?;
     let customer = State {
         identity_v2: config.identity_v2,
         funding: Funding::Approval,
-        assets: assets::Assets::load(config.web_dist.as_deref())?,
+        assets: assets::Assets::load(config.web_dist.as_deref(), &origin)?,
         db,
         identity,
         ops: false,
-        origin: customer_origin(config.customer_origin, listener.local_addr()?.port())?,
+        origin,
         port: config.relay_port,
         bearer: config.admin_token.into(),
         mutation: Arc::default(),

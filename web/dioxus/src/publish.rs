@@ -1,4 +1,5 @@
 //! Indexable routes and metadata use the same component tree and locale registry as WASM.
+use super::catalog::PUBLIC_ORIGIN as BASE;
 use super::{
     catalog::{model_page, unit, Region, MODELS, REGIONS},
     screen::App,
@@ -7,7 +8,6 @@ use dioxus::prelude::*;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::{fs, io, path::Path};
-const BASE: &str = "https://www.burncloud.com";
 const PRIVATE: &[&str] = &[
     "login",
     "register",

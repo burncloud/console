@@ -1,7 +1,6 @@
 use super::catalog::{dollars, Popup, Region, State, MODELS, REGIONS};
 use super::ui::{
-    active, brand, bridge, execute, go, icon, initial, input_button, mark, plan_buttons, run,
-    selector,
+    active, brand, bridge, execute, go, icon, initial, input_button, mark, run, selector,
 };
 use dioxus::prelude::*;
 
@@ -48,13 +47,18 @@ pub fn App(locale: usize, route: String) -> Element {
     }
 }
 pub(super) fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {
+    let tint = if view.classic {
+        region.w.tint
+    } else {
+        region.w.appearance
+    };
     let active = if view.classic {
         !view.green
     } else {
         view.light
     };
     rsx! {
-      button{id:"tint",title:region.w.tint,"aria-label":region.w.tint,"aria-pressed":active.to_string(),dir:"ltr",
+      button{id:"tint",title:tint,"aria-label":tint,"aria-pressed":active.to_string(),dir:"ltr",
         onclick:move |_|st.write().theme("tint"),
         if view.classic{"GREEN " i{} " AMBER"}else{{icon(if view.light{"moon"}else{"sun"},"")}}
       }
@@ -128,11 +132,9 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
          }
         }
         div{class:"try",
-         div{class:"hero-row",span{"{label.model}"}button{class:"step","aria-label":label.previous,onclick:move |_|move_model(st,false),"−"}
+         div{class:"hero-row",span{"{label.model}"}button{class:"step","aria-label":label.previous,onclick:move |_|move_model(st,false),if view.classic{"−"}else{i{class:"model-arrow"}}}
           if demo{{selector(st,region,n)}}else{{crate::market::select(st,region,view)}}
-          button{class:"step","aria-label":label.next,onclick:move |_|move_model(st,true),"+"}}
-         div{class:"tablet-head",span{"{label.route}"}span{"{label.priority}"}}
-         div{class:"hero-row",span{"{label.route}"}{plan_buttons(st,region,view.plan())}}
+          button{class:"step","aria-label":label.next,onclick:move |_|move_model(st,true),if view.classic{"+"}else{i{class:"model-arrow next-model"}}}}
          div{class:"actions",
            button{class:"primary",disabled:!demo && view.market.current().is_none(),onclick:move |_|run(&mut st.write(),region),i{class:"play"}span{id:"runtext","{run_text}"}}
            a{href:docs,class:"link view-code",if view.classic{"[ "}else{{icon("code","new-only")}}"{label.view}" if view.classic{" ]"}}
@@ -208,13 +210,14 @@ pub(super) fn hardware(st: Signal<State>, r: Region, view: &State, ops: bool) ->
 }
 fn lang_list(region: Region, route: &str) -> Element {
     let fallback = route.to_string();
+    let model = crate::market::query("model");
     rsx! {
       nav{class:"menu-list regions","aria-label":region.w.region,
-         a{class:"auto",href:region.href(route),onclick:move |e|{e.prevent_default();crate::ui::automatic(&fallback);},strong{"{region.w.auto}"}span{"◎"}}
+         a{class:"auto",href:region.href(route),onclick:move |e|{e.prevent_default();crate::ui::automatic(&fallback);},strong{"{region.w.auto}"}}
          for m in REGIONS.iter().copied(){
-          a{href:m.href(route),hreflang:m.tag,lang:m.tag,dir:m.direction(),"aria-current":active(region.code==m.code),
+          a{href:model.as_deref().map_or_else(||m.href(route),|id|crate::market::link(m,route,id)),hreflang:m.tag,lang:m.tag,dir:m.direction(),"aria-current":active(region.code==m.code),
             onclick:move |_|{bridge("language",m.code);},
-            strong{"{m.name}"}span{"{m.city} · {m.country}"}
+            strong{"{m.name}"}
           }
          }
       }
@@ -277,8 +280,8 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
               }
             }
             p{class:"subtext",code{dir:"ltr","modern"} " · {label.modern}"}
-            if demo{code{dir:"ltr","route deepseek-v4-flash --stable"}}
-            else if let Some(offer)=view.market.current(){code{dir:"ltr","route {offer.id} --stable"}}},
+            if demo{code{dir:"ltr","route deepseek-v4-flash"}}
+            else if let Some(offer)=view.market.current(){code{dir:"ltr","route {offer.id}"}}},
         ),
         Popup::Gpu => (
             label.gpu,
@@ -348,4 +351,42 @@ fn gpu_total(inputs: &[String; 2]) -> String {
         || "—".into(),
         |(a, b)| (u64::from(a) * u64::from(b)).to_string(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[component]
+    fn Languages(locale: usize) -> Element {
+        lang_list(REGIONS[locale], "docs/chat")
+    }
+
+    #[test]
+    fn names_only_in_the_menu_and_coordinates_on_the_globe() {
+        for (locale, region) in REGIONS.iter().enumerate() {
+            let menu = dioxus_ssr::render_element(rsx! { Languages {locale} });
+            assert_eq!(menu.matches("hreflang=").count(), REGIONS.len());
+            assert_eq!(menu.matches("aria-current=").count(), 1);
+            let names: Vec<_> = menu
+                .split("<strong>")
+                .skip(1)
+                .map(|tail| {
+                    let (label, after) = tail.split_once("</strong>").unwrap();
+                    assert!(after.starts_with("</a>"));
+                    label
+                })
+                .collect();
+            assert_eq!(
+                names,
+                std::iter::once(region.w.auto)
+                    .chain(REGIONS.iter().map(|r| r.name))
+                    .collect::<Vec<_>>()
+            );
+            let page = dioxus_ssr::render_element(rsx! { App {locale,route:String::new()} });
+            assert!(page.contains(region.position));
+            assert!(!page.contains("class=\"pick\""));
+            assert!(!page.contains("plan="));
+        }
+    }
 }

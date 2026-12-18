@@ -102,7 +102,7 @@ impl Region {
         ]
     }
 }
-pub const API: &str = "https://api.burncloud.com/v1";
+pub const PUBLIC_ORIGIN: &str = "https://www.burncloud.com";
 pub const PLANS: [&str; 3] = ["cheapest", "stable", "quality"];
 #[derive(Clone, Copy)]
 pub struct Model {
@@ -332,7 +332,7 @@ impl State {
         self.command = if id.is_empty() {
             String::new()
         } else {
-            format!("route {} --{}", id, PLANS[self.plan()])
+            format!("route {id}")
         };
     }
     pub fn model_choice(&mut self, i: usize) {
