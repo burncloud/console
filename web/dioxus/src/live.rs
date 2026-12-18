@@ -244,7 +244,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
            a{class:"primary",href:resume(r,"login"),"{label.login}"}
            a{class:"outline",href:resume(r,"register"),"{label.register}"}
           }
-          a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
+          a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
         }};
     };
     let body = match route.as_str() {
@@ -266,7 +266,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
        }}
        div{class:"dash","data-view":route.clone(),{body}
          {confirmation(session,r,&state)}
-         a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
+         a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
        }
       }
      }
@@ -370,8 +370,8 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
       if let Some(u)=usage{
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
-           div{span{"{label.input} · Token"}b{"{u.input_tokens}"}}
-           div{span{"Cache · Token"}b{"{u.cached_input_tokens}"}}
+           div{span{"{label.uncached} · Token"}b{"{u.input_tokens}"}}
+           div{span{"{label.cached} · Token"}b{"{u.cached_input_tokens}"}}
            div{span{"{label.output} · Token"}b{"{u.output_tokens}"}}
            {usage::accuracy(r,u.estimated_requests,u.unknown_requests)}
         }
@@ -384,7 +384,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
             summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
             code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
             if let Some(cache)=item.cached_input_tokens{p{"{label.cached} · {cache}"}}
-            if let Some(input)=item.input_tokens{p{"{label.input} · {input}"}}
+            if let Some(input)=item.input_tokens{p{"{label.uncached} · {input}"}}
             if let Some(output)=item.output_tokens{p{"{label.output} · {output}"}}
           }
         }
@@ -399,7 +399,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         div{class:"records",
           for rate in api.prices(){
             details{summary{bdi{"{rate.model} · {rate.channel}"}}
-              p{"{label.input} · "{dollars(rate.input)}}
+              p{"{label.uncached} · "{dollars(rate.input)}}
               p{"{label.cached} · "{dollars(rate.cached_input)}}
               p{"{label.output} · "{dollars(rate.output)}}
             }

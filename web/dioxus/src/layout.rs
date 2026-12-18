@@ -462,6 +462,7 @@ const WORKSPACE: &str = r#"
   .page .doc .baseurl button{margin-inline-start:auto;min-height:42px}
   .page .doc .baseurl code{padding-block:.45em}
   .page .doc .snippet pre{white-space:pre;overflow-x:auto;overscroll-behavior-inline:contain;max-width:100%}
+  .page .doc .snippet pre code{white-space:inherit;word-break:normal;overflow-wrap:normal}
   .page .doc .snippet{min-width:0;max-width:100%}
   .page .side a{text-wrap:balance;hyphens:auto}
   .page .dash .table-head{gap:.5em}

@@ -246,7 +246,7 @@ impl Offer {
     }
 }
 pub(crate) fn tariff(r: Region, m: &Offer) -> Element {
-    rsx! {div{class:"tariff",for (i,name) in [r.w.input,r.w.cached,r.w.output].into_iter().enumerate(){
+    rsx! {div{class:"tariff",for (i,name) in [r.w.uncached,r.w.cached,r.w.output].into_iter().enumerate(){
         span{"{name} " b{dir:"ltr",{m.rate(i)}}}
     }}}
 }
@@ -343,7 +343,7 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
         {heading(w.pricing,"TOKEN PRICING")}
         div{class:"estimator quote",
             div{class:"calcSelect",label{"{w.model}"}{select(st,r,s)}}
-            for (i,(name,value)) in [(w.input,&s.counts[0]),(w.cached,&s.cached),(w.output,&s.counts[1])].into_iter().enumerate(){
+            for (i,(name,value)) in [(w.uncached,&s.counts[0]),(w.cached,&s.cached),(w.output,&s.counts[1])].into_iter().enumerate(){
                 label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr","aria-invalid":crate::public::quantity(value).is_none().to_string(),value:"{value}",oninput:move |e|{
                     let mut state=st.write();
                     match i {
@@ -358,11 +358,11 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
         p{class:"subtext","{w.disclaimer}"}
         h2{"{w.rate}"}
         div{class:"price-scroll",table{class:"price-table rates",
-          thead{tr{th{"{w.model}"}th{"{w.input}"}th{"{w.cached}"}th{"{w.output}"}}}
+          thead{tr{th{"{w.model}"}th{"{w.uncached}"}th{"{w.cached}"}th{"{w.output}"}}}
           tbody{for (i,m) in items.iter().enumerate(){
              tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|{let mut v=st.write();v.market.current=i;v.command();},
                  td{button{dir:"ltr","aria-pressed":(s.market.current==i).to_string(),"{m.id}"}}
-                  for (n,label) in [w.input,w.cached,w.output].into_iter().enumerate(){
+                  for (n,label) in [w.uncached,w.cached,w.output].into_iter().enumerate(){
                       td{span{class:"rate-label","aria-hidden":"true","{label}"}bdi{dir:"ltr",{m.rate(n)}}}
                   }
              }

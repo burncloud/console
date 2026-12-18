@@ -45,6 +45,7 @@ fn description(r: Region, p: &str) -> (String, String) {
     }
     if let Some((_, n)) = r.topics().into_iter().find(|entry| entry.0 == p) {
         let text = match p {
+            "docs/auth" if !cfg!(feature = "preview") => w.auth_help,
             "docs/auth" => w.server,
             "docs/models" => w.available,
             "docs/errors" => w.errors,
@@ -313,6 +314,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn metadata_matches_live_and_preview_content() {
+        for &r in REGIONS {
+            let auth = description(r, "docs/auth").1;
+            let (expected, excluded) = if cfg!(feature = "preview") {
+                (r.w.server, r.w.auth_help)
+            } else {
+                (r.w.auth_help, r.w.server)
+            };
+            assert!(
+                auth.contains(expected) && !auth.contains(excluded),
+                "{}",
+                r.code
+            );
+            assert_ne!(r.w.uncached, r.w.cached);
+            let pricing = description(r, "pricing").1;
+            assert!(
+                !pricing.contains("BurnCloud")
+                    && !pricing.contains("官网")
+                    && !pricing.contains("官網")
+            );
+        }
+    }
+
+    #[test]
     fn ordinary_routes_have_no_terminal_controls() {
         for slug in [
             "",
@@ -330,6 +355,7 @@ mod tests {
                 "id=\"edition\"",
                 "id=\"command\"",
                 "<kbd",
+                "theme=amber",
                 "theme=phosphor",
                 "class=\"vents\"",
             ] {

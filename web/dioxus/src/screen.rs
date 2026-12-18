@@ -158,7 +158,7 @@ fn command_line(mut st: Signal<State>, region: Region, view: &State) -> Element 
        span{">"}
        label{class:"terminal-input",
            span{class:"mirror","aria-hidden":"true","{view.command}"}
-           input{id:"command",value:"{view.command}","aria-label":label.hint,autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:328,onkeydown:move|e|if e.key()==Key::Enter{e.prevent_default();execute(&mut st.write(),region);},oninput:move |e|st.write().command=e.value()}
+           input{id:"command",value:"{view.command}","aria-label":format!("{} · {}",label.classic,label.hint),autocomplete:"off",autocapitalize:"off",spellcheck:false,maxlength:328,onkeydown:move|e|if e.key()==Key::Enter{e.prevent_default();execute(&mut st.write(),region);},oninput:move |e|st.write().command=e.value()}
        }
        {input_button(st,"help","HELP",Popup::Help)}
        button{r#type:"submit",onclick:move |_|execute(&mut st.write(),region),"aria-label":run_text,span{class:"long","ENTER"}span{class:"short","↵"}}
@@ -275,7 +275,7 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
         Popup::Help => (
             label.commands,
             rsx! {if demo{p{class:"subtext","{label.play_info}"}}div{class:"menu-list commands",
-              for (cmd,label) in [("route",run_label),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.classic),("green",label.tint)]{
+              for (cmd,label) in [("route",run_label),("models",label.models),("pricing",label.pricing),("docs",label.docs),("history",label.usage),("gpu",label.gpu),("console",label.console),("amber",label.amber),("green",label.green)]{
                 button{onclick:move |_|{let mut s=st.write();s.open(Popup::None);s.command=cmd.to_string();execute(&mut s,region);},"{cmd}" small{"{label}"}}
               }
             }
@@ -298,7 +298,6 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
             rsx! {
                 div{class:"facts",
                    div{span{"{label.model}"}span{dir:"ltr","{MODELS[x.model].name}"}}
-                   div{span{"{label.route}"}span{{region.plan(x.plan)}}}
                    div{span{"{label.input}"}span{"{x.x}"}}
                    div{span{"{label.output}"}span{"{x.y}"}}
                    div{span{"{label.demo_cost}"}span{dir:"ltr",{dollars(x.amount())}}}

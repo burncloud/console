@@ -45,17 +45,28 @@ fn browser() -> Element {
     }
     rsx! {crate::screen::App{locale,route}}
 }
-pub fn phosphor() -> bool {
-    crate::market::query("theme").as_deref() == Some("phosphor")
+pub fn amber() -> bool {
+    crate::market::query("theme").as_deref() == Some("amber")
 }
 
-/// Save only the two color choices. The terminal is scoped to this address, even across tabs.
+/// The URL selects the terminal. A temporary green tint never changes other pages or tabs.
 pub fn palette(s: &State) {
-    bridge("theme", &format!("false,{},{}", s.light, s.green));
-    #[cfg(target_arch = "wasm32")]
     if s.classic {
+        #[cfg(target_arch = "wasm32")]
         apply_palette(&format!("true,{},{}", s.light, s.green));
+    } else {
+        bridge("theme", &format!("false,{},false", s.light));
     }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn without_theme(search: &str) -> String {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|part| !part.is_empty() && *part != "theme" && !part.starts_with("theme="))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -77,7 +88,7 @@ fn shortcuts(r: Region) {
                 _ => return,
             };
             e.stop_propagation();
-            if phosphor()
+            if amber()
                 && web_sys::window()
                     .and_then(|w| w.document())
                     .is_none_or(|doc| doc.get_element_by_id("modal").is_none())
@@ -102,7 +113,11 @@ pub fn automatic(path: &str) {
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.remove_item("bc26:language");
         }
-        go(*region, path);
+        if let Some(model) = crate::market::query("model") {
+            bridge("go", &crate::market::link(*region, path, &model));
+        } else {
+            go(*region, path);
+        }
         return;
     }
     bridge("auto", path);
@@ -121,13 +136,17 @@ pub fn initial() -> State {
         } else {
             crate::catalog::Store::default()
         },
-        classic: phosphor(),
+        classic: amber(),
         light: opts.contains('d'),
-        green: opts.contains('g'),
+        green: false,
         day: bridge("filter", ""),
         ..State::default()
     };
-    if opts.contains('p') || model.classic {
+    if opts.contains('p') {
+        // Migrate a saved terminal edition without changing the modern light/dark choice.
+        bridge("theme", &format!("false,{},false", model.light));
+    }
+    if model.classic {
         palette(&model);
     }
     if !cfg!(feature = "preview") {
@@ -197,8 +216,9 @@ pub fn execute(st: &mut State, r: Region) {
         {
             #[cfg(target_arch = "wasm32")]
             if let Some(window) = web_sys::window() {
-                if let Ok(path) = window.location().pathname() {
-                    bridge("go", &path);
+                let location = window.location();
+                if let Ok(search) = location.search() {
+                    let _ = location.set_search(&without_theme(&search));
                 }
             }
         }
@@ -320,4 +340,22 @@ pub fn credentials() -> Option<(String, String)> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn credentials() -> Option<(String, String)> {
     None
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::without_theme;
+
+    #[test]
+    fn modern_keeps_the_model_and_date_without_reencoding() {
+        assert_eq!(without_theme("?theme=amber"), "");
+        assert_eq!(
+            without_theme("?model=x%2Fy&theme=amber&day=2026-12-18"),
+            "model=x%2Fy&day=2026-12-18"
+        );
+        assert_eq!(
+            without_theme("?theme=amber&theme=old&theme_id=2&model=theme%3Damber"),
+            "theme_id=2&model=theme%3Damber"
+        );
+    }
 }

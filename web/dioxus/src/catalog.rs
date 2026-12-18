@@ -16,9 +16,9 @@ impl Region {
         self.with_query(slug, "")
     }
     pub fn with_query(self, slug: &str, query: &str) -> String {
-        self.destination(slug, query, crate::ui::phosphor())
+        self.destination(slug, query, crate::ui::amber())
     }
-    fn destination(self, slug: &str, query: &str, phosphor: bool) -> String {
+    fn destination(self, slug: &str, query: &str, amber: bool) -> String {
         let prefix = if self.code == "en" {
             String::from("/")
         } else {
@@ -34,11 +34,11 @@ impl Region {
             url.push('?');
             url.push_str(query);
         }
-        if phosphor {
+        if amber {
             url.push_str(if query.is_empty() {
-                "?theme=phosphor"
+                "?theme=amber"
             } else {
-                "&theme=phosphor"
+                "&theme=amber"
             });
         }
         url
@@ -450,12 +450,12 @@ mod route_tests {
             assert!(!public.contains('?'));
             assert_eq!(
                 r.destination("models", "", true),
-                format!("{public}?theme=phosphor")
+                format!("{public}?theme=amber")
             );
             let play = r.href("console/play");
             assert_eq!(
                 r.destination("console/play", "model=a%2Fb", true),
-                format!("{play}?model=a%2Fb&theme=phosphor")
+                format!("{play}?model=a%2Fb&theme=amber")
             );
             assert_eq!(
                 r.destination("console/play", "model=a", false),
