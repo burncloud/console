@@ -123,6 +123,7 @@ pub fn automatic(path: &str) {
     bridge("auto", path);
 }
 
+/// Restore the modern light/dark preference, but choose the terminal only from the current URL.
 pub fn initial() -> State {
     let opts = bridge("appearance", "");
     let mut model = State {
@@ -143,7 +144,6 @@ pub fn initial() -> State {
         ..State::default()
     };
     if opts.contains('p') {
-        // Migrate a saved terminal edition without changing the modern light/dark choice.
         bridge("theme", &format!("false,{},false", model.light));
     }
     if model.classic {
