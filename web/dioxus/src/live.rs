@@ -181,7 +181,7 @@ fn load(mut session: Signal<Session>, r: Region, slug: &str) {
     match slug {
         "console/keys" => actions.push(Action::Keys(0)),
         "console/profile" => actions.push(Action::Preference),
-        "console/play" => actions.extend([Action::Balance, Action::Preference]),
+        "console/play" => actions.push(Action::Balance),
         _ => {
             actions.push(Action::Balance);
             if let Some(offset) = offset {
@@ -244,12 +244,12 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
            a{class:"primary",href:resume(r,"login"),"{label.login}"}
            a{class:"outline",href:resume(r,"register"),"{label.register}"}
           }
-          a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
+          a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
         }};
     };
     let body = match route.as_str() {
         "console/keys" => keys(session, r, &state),
-        "console/profile" => settings(session, r, &state),
+        "console/profile" => settings(st, session, r, &state),
         "console/play" => chat::view(session, st, r, &state),
         _ => statement(session, r, &state, route == "console"),
     };
@@ -266,7 +266,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
        }}
        div{class:"dash","data-view":route.clone(),{body}
          {confirmation(session,r,&state)}
-         a{class:"link refresh-view",href:r.href(&route),"{label.refresh}"}
+         a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
        }
       }
      }
@@ -275,14 +275,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
 
 fn resume(r: Region, dest: &str) -> String {
     if let Some(id) = crate::market::query("model") {
-        let mut url = crate::market::link(r, dest, &id);
-        if let Some(policy) =
-            crate::market::query("plan").filter(|v| crate::catalog::PLANS.contains(&v.as_str()))
-        {
-            url.push_str("&plan=");
-            url.push_str(&policy);
-        }
-        url
+        crate::market::link(r, dest, &id)
     } else {
         r.href(dest)
     }
@@ -365,7 +358,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
     let values = [
         (label.funds, api.available().map(signed)),
         (label.held, api.held().map(dollars)),
-        (label.usage, usage.map(|u| dollars(u.amount))),
+        (label.spend, usage.map(|u| dollars(u.amount))),
     ];
     rsx! {
       {usage::controls(session,r,state,overview)}
@@ -377,8 +370,8 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
       if let Some(u)=usage{
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
-           div{span{"{label.input} · Token"}b{"{u.input_tokens}"}}
-           div{span{"Cache · Token"}b{"{u.cached_input_tokens}"}}
+           div{span{"{label.uncached} · Token"}b{"{u.input_tokens}"}}
+           div{span{"{label.cached} · Token"}b{"{u.cached_input_tokens}"}}
            div{span{"{label.output} · Token"}b{"{u.output_tokens}"}}
            {usage::accuracy(r,u.estimated_requests,u.unknown_requests)}
         }
@@ -390,8 +383,8 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
           details{
             summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
             code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
-            if let Some(cache)=item.cached_input_tokens{p{"Cache · {cache}"}}
-            if let Some(input)=item.input_tokens{p{"{label.input} · {input}"}}
+            if let Some(cache)=item.cached_input_tokens{p{"{label.cached} · {cache}"}}
+            if let Some(input)=item.input_tokens{p{"{label.uncached} · {input}"}}
             if let Some(output)=item.output_tokens{p{"{label.output} · {output}"}}
           }
         }
@@ -402,12 +395,12 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
       }
       }
       if overview{
-        h2{"{label.pricing} · USD / 1M Token"}
+        h2{"{label.pricing} · {label.price_unit}"}
         div{class:"records",
           for rate in api.prices(){
             details{summary{bdi{"{rate.model} · {rate.channel}"}}
-              p{"{label.input} · "{dollars(rate.input)}}
-              p{"Cache · "{dollars(rate.cached_input)}}
+              p{"{label.uncached} · "{dollars(rate.input)}}
+              p{"{label.cached} · "{dollars(rate.cached_input)}}
               p{"{label.output} · "{dollars(rate.output)}}
             }
           }
@@ -423,12 +416,23 @@ fn index(preference: Preference) -> usize {
         Preference::Quality => 2,
     }
 }
-fn settings(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+fn settings(
+    st: Signal<State>,
+    mut session: Signal<Session>,
+    r: Region,
+    state: &Session,
+) -> Element {
     let label = r.w;
     rsx! {
        h2{"{label.settings}"}
-       div{class:"model-id",code{dir:"ltr",{state.api.account().unwrap_or_default()}}}
+       if let Some(account) = state.api.account() {
+          div{class:"model-id account-id",
+            code{dir:"ltr","{account}"}
+            {crate::ui::copy_button(st,label.copy,label.copied,account.to_owned())}
+          }
+       }
        h2{"{label.priority}"}
+       p{class:"subtext","{label.routing_help}"}
        div{class:"tabs preferences",
         for choice in [Preference::Cheapest,Preference::Stable,Preference::Quality]{
            button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting||state.api.preference().is_none()||state.api.preference()==Some(choice),
@@ -454,7 +458,7 @@ fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
         }
         for (i,info) in state.api.keys().iter().enumerate(){
            div{class:"table-head key-actions",
-             details{summary{bdi{"{info.prefix}… · {info.status}"}}code{dir:"ltr",style:"overflow-wrap:anywhere","{info.key_id}"}p{{usage::timestamp(info.created_at)}}}
+             details{summary{bdi{"{info.prefix}… · "{match info.status.as_str(){"active"=>label.enabled,"disabled"=>label.disabled,"revoked"=>label.revoked,_=>&info.status}}}}code{dir:"ltr",style:"overflow-wrap:anywhere","{info.key_id}"}p{{usage::timestamp(info.created_at)}}}
              if info.status=="active"{
                for (disable,title) in [(true,label.disable),(false,label.revoke)]{
                  button{class:"link",disabled,onclick:move |_|{
@@ -512,7 +516,7 @@ fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Ele
     let disabled = state.waiting || prefix.is_some_and(|p| p != &state.prefix);
     rsx! {
       div{class:"prompt",
-        h2{"{text}"}
+        h2{if matches!(change,Change::Prefer(_)){"{label.priority} · "}"{text}"}
         if let Some(value)=prefix{
            label{dir:"ltr","{value} → " input{value:"{state.prefix}",maxlength:8,autocomplete:"off",oninput:move |evt|session.write().prefix=evt.value()}}
         }
@@ -526,6 +530,28 @@ fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Ele
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preferences_are_confined_to_settings() {
+        #[component]
+        fn CustomerPage(profile: bool) -> Element {
+            let session = use_signal(Session::default);
+            let st = use_signal(State::default);
+            let r = REGIONS[0];
+            let state = session.read();
+            if profile {
+                settings(st, session, r, &state)
+            } else {
+                chat::view(session, st, r, &state)
+            }
+        }
+        let play = dioxus_ssr::render_element(rsx! { CustomerPage { profile: false } });
+        assert!(play.contains("play-send"));
+        assert!(!play.contains("max_tokens"));
+        assert!(!play.contains(REGIONS[0].w.priority));
+        let profile = dioxus_ssr::render_element(rsx! { CustomerPage { profile: true } });
+        assert!(profile.contains(REGIONS[0].w.priority));
+        assert_eq!(profile.matches("aria-pressed=").count(), 3);
+    }
     #[test]
     fn display_negative_balance_without_rounding() {
         assert_eq!(signed(-1), "−$0.000000001");

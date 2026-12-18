@@ -1,4 +1,4 @@
-use crate::catalog::{dollars, model_page, unit, Popup, Region, State, API, MODELS};
+use crate::catalog::{dollars, model_page, unit, Popup, Region, State, MODELS, PUBLIC_ORIGIN};
 use crate::ui::{active, copy_button, heading, icon, input_button, mark, selector};
 use dioxus::prelude::*;
 
@@ -146,21 +146,48 @@ fn pricing(mut st: Signal<State>, region: Region, view: &State) -> Element {
       }
     }}
 }
+fn web_origin(value: &str) -> bool {
+    let Some((scheme, host)) = value.split_once("://") else {
+        return false;
+    };
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+    {
+        return false;
+    }
+    let loopback = ["localhost", "127.0.0.1", "[::1]"].into_iter().any(|name| {
+        host == name
+            || host
+                .strip_prefix(name)
+                .and_then(|s| s.strip_prefix(':'))
+                .is_some_and(|port| port.parse::<u16>().is_ok_and(|v| v != 0))
+    });
+    scheme == "https" || (scheme == "http" && loopback)
+}
+
+fn api_base(origin: Option<&str>) -> String {
+    let site = match origin {
+        Some("null" | "file://" | "tauri://localhost" | "dioxus://localhost") => "http://localhost",
+        None if cfg!(feature = "preview") => "http://localhost",
+        Some(value) if web_origin(value) => value,
+        _ => PUBLIC_ORIGIN,
+    };
+    format!("{site}/v1")
+}
+
 fn endpoint() -> String {
     #[cfg(target_arch = "wasm32")]
-    if !cfg!(feature = "preview") {
-        if let Some(origin) = web_sys::window()
-            .and_then(|w| w.location().origin().ok())
-            .filter(|v| v.starts_with("https://"))
-        {
-            return format!("{origin}/v1");
-        }
-    }
-    API.to_owned()
+    let origin = web_sys::window().and_then(|w| w.location().origin().ok());
+    #[cfg(not(target_arch = "wasm32"))]
+    let origin: Option<String> = None;
+    api_base(origin.as_deref())
 }
-fn example(id: &str, list: bool, language: usize) -> String {
+
+fn example(base: &str, id: &str, list: bool, language: usize) -> String {
     let path = if list { "models" } else { "chat/completions" };
-    let url = format!("{}/{path}", endpoint());
+    let url = format!("{base}/{path}");
     let body =
         serde_json::json!({"model":id,"messages":[{"role":"user","content":"Hello, BurnCloud"}]});
     let json = serde_json::to_string_pretty(&body)
@@ -194,14 +221,14 @@ fn example(id: &str, list: bool, language: usize) -> String {
         }
     }
 }
-fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool) -> Element {
+fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool, base: &str) -> Element {
     let label = region.w;
     let id = if cfg!(feature = "preview") {
         view.model().id
     } else {
         view.market.current().map_or("MODEL_ID", |m| &m.id)
     };
-    let code = example(id, list, view.language);
+    let code = example(base, id, list, view.language);
     let response = if list {
         serde_json::json!({"data":[{"id":id,"object":"model"}]})
     } else {
@@ -250,17 +277,18 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
        }
        article{class:"doc",
          h2{"{topic}"}
+         p{class:"base-label","{label.api_base}"}
          div{class:"baseurl",code{dir:"ltr","{base}"}{copy_button(st,label.copy,label.copied,base.clone())}}
          if p=="docs/errors"{div{class:"errors",for (code,hint) in errors{div{code{dir:"ltr","{code}"}p{"{hint}"}}}}}
          if p=="docs/auth"||p=="docs"{
-             if cfg!(feature="preview"){p{"{label.server}"}}else{p{"{label.auth} · {label.keys}"}}pre{dir:"ltr","Authorization: Bearer $BURNCLOUD_API_KEY"}
+             if cfg!(feature="preview"){p{"{label.server}"}}else{p{"{label.auth_help}"}}pre{dir:"ltr","Authorization: Bearer $BURNCLOUD_API_KEY"}
              if p=="docs/auth"{a{class:"outline",href:region.href("console/keys"),"{label.keys}"}}
          }
          if p=="docs"||p=="docs/models"{
              p{a{class:"link",href:region.href("docs/models"),dir:"ltr","GET /v1/models"}" · {label.available}"}
          }
          if p=="docs"||p=="docs/chat"{p{"{label.chat_help}"}}
-         if matches!(p,"docs"|"docs/models"|"docs/chat"){{sample(st,region,view,p=="docs/models")}}
+         if matches!(p,"docs"|"docs/models"|"docs/chat"){{sample(st,region,view,p=="docs/models",&base)}}
          div{class:"actions",a{class:"primary",href:view.market.current().map_or_else(||region.href("console/play"),|m|crate::market::link(region,"console/play",&m.id)),"{label.play}"}a{class:"link",href:region.href("docs/errors"),"{label.errors}"}}
        }
       }
@@ -277,10 +305,49 @@ mod tests {
         assert_eq!(quantity("1000000000"), Some(1_000_000_000));
     }
     #[test]
+    fn site_and_examples_use_the_same_api_origin() {
+        for origin in [
+            "https://www.burncloud.com",
+            "https://api.customer.example:9443",
+            "http://localhost:3000",
+            "https://127.0.0.1:18443",
+            "http://[::1]:5173",
+        ] {
+            let base = api_base(Some(origin));
+            assert_eq!(base, format!("{origin}/v1"));
+            for lang in 0..3 {
+                for (list, path) in [(false, "chat/completions"), (true, "models")] {
+                    let code = example(&base, "sample", list, lang);
+                    assert!(code.contains(&format!("{base}/{path}")));
+                }
+            }
+        }
+        for origin in ["null", "file://", "dioxus://localhost", "tauri://localhost"] {
+            assert_eq!(api_base(Some(origin)), "http://localhost/v1");
+        }
+        for origin in [
+            "",
+            "https://name@elsewhere",
+            "https://example.org/path",
+            "http://localhost.example.org",
+            "https://host?api=elsewhere",
+        ] {
+            assert_eq!(api_base(Some(origin)), "https://www.burncloud.com/v1");
+        }
+        assert_eq!(
+            endpoint(),
+            if cfg!(feature = "preview") {
+                "http://localhost/v1"
+            } else {
+                "https://www.burncloud.com/v1"
+            }
+        );
+    }
+    #[test]
     fn docs_examples() {
         for i in 0..3 {
-            assert!(example("model-1", false, i).contains("model-1"));
-            assert!(!example("model-1", true, i).contains("model-1"));
+            assert!(example(&endpoint(), "model-1", false, i).contains("model-1"));
+            assert!(!example(&endpoint(), "model-1", true, i).contains("model-1"));
         }
     }
 }

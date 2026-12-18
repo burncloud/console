@@ -50,7 +50,13 @@ fn kind(name: &str) -> Option<&'static str> {
     }
 }
 
-fn load_files(dir: &Path, prefix: &str, files: &mut Files, remaining: &mut u64) -> io::Result<()> {
+fn load_files(
+    dir: &Path,
+    prefix: &str,
+    origin: &str,
+    files: &mut Files,
+    remaining: &mut u64,
+) -> io::Result<()> {
     if prefix.matches('/').count() > 5 {
         return Err(invalid());
     }
@@ -60,7 +66,7 @@ fn load_files(dir: &Path, prefix: &str, files: &mut Files, remaining: &mut u64) 
         let name = format!("{prefix}{entry}");
         let ty = item.file_type()?;
         if ty.is_dir() {
-            load_files(&item.path(), &format!("{name}/"), files, remaining)?;
+            load_files(&item.path(), &format!("{name}/"), origin, files, remaining)?;
             continue;
         }
         if !ty.is_file() || files.len() >= 2048 {
@@ -79,7 +85,9 @@ fn load_files(dir: &Path, prefix: &str, files: &mut Files, remaining: &mut u64) 
         if !(1..=limit).contains(&len) {
             return Err(invalid());
         }
-        *remaining = remaining.checked_sub(len).ok_or_else(invalid)?;
+        if len > *remaining {
+            return Err(invalid());
+        }
         let mut buf = Vec::new();
         fs::File::open(item.path())?
             .take(len + 1)
@@ -89,13 +97,31 @@ fn load_files(dir: &Path, prefix: &str, files: &mut Files, remaining: &mut u64) 
         {
             return Err(invalid());
         }
+        if mime.starts_with("text/html")
+            || matches!(name.as_str(), "sitemap.xml" | "llms.txt" | "robots.txt")
+        {
+            let text = std::str::from_utf8(&buf).map_err(|_| invalid())?;
+            let placeholder = "https://www.burncloud.com/";
+            let growth = (origin.len() + 1).saturating_sub(placeholder.len());
+            let size = buf
+                .len()
+                .saturating_add(text.matches(placeholder).count().saturating_mul(growth));
+            if u64::try_from(size).unwrap_or(u64::MAX) > limit.min(*remaining) {
+                return Err(invalid());
+            }
+            buf = text
+                .replace(placeholder, &format!("{origin}/"))
+                .into_bytes();
+        }
+        let bytes = u64::try_from(buf.len()).map_err(|_| invalid())?;
+        *remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
         files.insert(format!("/{name}"), (mime, buf.into()));
     }
     Ok(())
 }
 
 impl Site {
-    pub(super) fn load(root: &Path) -> io::Result<Self> {
+    pub(super) fn load(root: &Path, origin: &str) -> io::Result<Self> {
         let marker = root.join("burncloud.live");
         let meta = marker.symlink_metadata()?;
         if !meta.is_file() || meta.len() != 8 || fs::read(marker)? != b"live-v1\n" {
@@ -103,7 +129,7 @@ impl Site {
         }
         let mut files = Files::new();
         let mut budget = 96 << 20;
-        load_files(root, "", &mut files, &mut budget)?;
+        load_files(root, "", origin, &mut files, &mut budget)?;
         for key in [
             "/index.html",
             "/models/index.html",
@@ -180,6 +206,32 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn customize_public_urls_at_startup() {
+        let root = std::env::temp_dir().join(format!("bc-origins-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let sample = "https://www.burncloud.com/v1 https://www.burncloud.com/zh-cn/ https://www.burncloud.com.example/";
+        let pages = ["index.html", "sitemap.xml", "robots.txt", "llms.txt"];
+        for name in pages.into_iter().chain(["start.js", "brand-credits.txt"]) {
+            fs::write(root.join(name), sample).unwrap();
+        }
+        let mut files = Files::new();
+        let mut budget = 5000;
+        let site = "https://gateway.customer.example:9443";
+        load_files(&root, "", site, &mut files, &mut budget).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        let expected = format!("{site}/v1 {site}/zh-cn/ https://www.burncloud.com.example/");
+        for name in pages {
+            assert_eq!(files[&format!("/{name}")].1, expected.as_bytes());
+        }
+        assert_eq!(files["/start.js"].1, sample);
+        assert_eq!(files["/brand-credits.txt"].1, sample);
+        assert_eq!(
+            usize::try_from(budget).unwrap() + expected.len() * 4 + sample.len() * 2,
+            5000
+        );
+    }
+
     #[test]
     fn only_web_types_and_exact_site_routes() {
         for blocked in [

@@ -53,14 +53,14 @@ fn read(root: &Path, name: &str) -> io::Result<Bytes> {
 }
 
 impl Assets {
-    pub(crate) fn load(root: Option<&Path>) -> io::Result<Self> {
+    pub(crate) fn load(root: Option<&Path>, origin: &str) -> io::Result<Self> {
         let mut files = BTreeMap::new();
         if let Some(root) = root {
             if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
                 return Err(invalid());
             }
             if root.join("burncloud.live").try_exists()? {
-                return Ok(Self(files, Some(site::Site::load(root)?)));
+                return Ok(Self(files, Some(site::Site::load(root, origin)?)));
             }
             for (name, mime) in FILES {
                 files.insert(name, (mime, read(root, name)?));
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn only_explicit_paths_serve_preloaded_bytes() {
-        assert!(Assets::load(None)
+        assert!(Assets::load(None, "https://example.org")
             .unwrap()
             .get("/console/", false)
             .is_none());
@@ -145,15 +145,18 @@ mod tests {
         ] {
             assert!(assets.get(path, true).is_none());
         }
-        assert!(Assets::load(None).unwrap().get("/ops/", true).is_none());
+        assert!(Assets::load(None, "https://example.org")
+            .unwrap()
+            .get("/ops/", true)
+            .is_none());
     }
 
     #[test]
     fn reject_relative_partial_or_invalid_builds() {
-        assert!(Assets::load(Some(Path::new("."))).is_err());
+        assert!(Assets::load(Some(Path::new(".")), "https://example.org").is_err());
         let root = std::env::temp_dir().join(format!("bc-assets-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
-        assert!(Assets::load(Some(&root)).is_err());
+        assert!(Assets::load(Some(&root), "https://example.org").is_err());
         fs::write(root.join(MODULE), b"invalid module").unwrap();
         assert!(read(&root, MODULE).is_err());
         fs::remove_file(root.join(MODULE)).unwrap();

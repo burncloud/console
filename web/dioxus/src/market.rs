@@ -1,5 +1,5 @@
 //! Public offers are read at request time. Rates are integer nano-USD per million tokens.
-use crate::catalog::{dollars, model_page, Region, State, MODELS, PLANS};
+use crate::catalog::{dollars, model_page, Region, State, MODELS};
 use crate::ui::{bridge, heading, icon, mark};
 use burncloud_console_web::client::Request;
 use dioxus::prelude::*;
@@ -162,9 +162,6 @@ pub fn load(mut st: Signal<State>, path: String) {
             if let Some(id) = query("model") {
                 state.market.choose(&id);
             }
-            if let Some(i) = query("plan").and_then(|key| PLANS.iter().position(|k| *k == key)) {
-                state.account.plan = Some(i);
-            }
             state.command();
         }
         if !path.starts_with("console") {
@@ -193,7 +190,7 @@ pub fn select(mut st: Signal<State>, r: Region, s: &State) -> Element {
         select{class:"selectmodel",dir:"ltr","aria-label":r.w.model,value:"{current.id}",
           onchange:move |ev|{ let mut v=st.write(); v.market.choose(&ev.value()); v.command(); },
           for offer in s.market.offers.iter().flatten(){
-            option{value:"{offer.id}",selected:offer.id==current.id,"{offer.id}"}
+            option{value:"{offer.id}",selected:offer.id==current.id,title:"{offer.id}",{offer.name()}}
           }
         }
     }
@@ -208,7 +205,7 @@ pub fn step(st: &mut State, forward: bool) {
 pub fn play(st: &State, r: Region) {
     if let Some(offer) = st.market.current() {
         let url = link(r, "console/play", &offer.id);
-        bridge("go", &format!("{url}&plan={}", PLANS[st.plan()]));
+        bridge("go", &url);
     }
 }
 fn range(iter: impl Iterator<Item = u64> + Clone) -> String {
@@ -222,6 +219,13 @@ fn range(iter: impl Iterator<Item = u64> + Clone) -> String {
     }
 }
 impl Offer {
+    fn name(&self) -> &str {
+        MODELS
+            .iter()
+            .find(|m| m.id == self.id)
+            .map_or(self.id.as_str(), |m| m.name)
+    }
+
     fn rate(&self, index: usize) -> String {
         range(self.tiers.iter().map(|row| row[index]))
     }
@@ -242,7 +246,7 @@ impl Offer {
     }
 }
 pub(crate) fn tariff(r: Region, m: &Offer) -> Element {
-    rsx! {div{class:"tariff",for (i,name) in [r.w.input,"Cache",r.w.output].into_iter().enumerate(){
+    rsx! {div{class:"tariff",for (i,name) in [r.w.uncached,r.w.cached,r.w.output].into_iter().enumerate(){
         span{"{name} " b{dir:"ltr",{m.rate(i)}}}
     }}}
 }
@@ -317,7 +321,7 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
          div{class:"tabs",for i in 0..6{button{"aria-pressed":(s.filter==i).to_string(),onclick:move |_|st.write().filter=i,{r.tag_name(i)}}}}
          label{class:"search",{icon("search","new-only")}input{r#type:"search",id:"search","aria-label":w.search,value:"{s.term}",maxlength:80,placeholder:w.search,oninput:move |e|st.write().term=e.value()}}
         }
-        div{class:"summary",span{"{w.models} · {results.len()}"}span{"{w.rate}"}}
+        div{class:"summary",span{"{w.list} · {results.len()}"}span{"{w.rate}"}}
         div{class:"cards",id:"results",if results.is_empty(){p{"{w.empty}"}}for m in results{{card(st,r,s,m)}}}
     }}
 }
@@ -339,20 +343,26 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
         {heading(w.pricing,"TOKEN PRICING")}
         div{class:"estimator quote",
             div{class:"calcSelect",label{"{w.model}"}{select(st,r,s)}}
-            for (i,name) in [w.input,w.output].into_iter().enumerate(){
-                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr","aria-invalid":input[i].is_none().to_string(),value:"{s.counts[i]}",oninput:move |e|st.write().counts[i]=e.value()}}
+            for (i,(name,value)) in [(w.uncached,&s.counts[0]),(w.cached,&s.cached),(w.output,&s.counts[1])].into_iter().enumerate(){
+                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr","aria-invalid":crate::public::quantity(value).is_none().to_string(),value:"{value}",oninput:move |e|{
+                    let mut state=st.write();
+                    match i {
+                        0 => state.counts[0]=e.value(),
+                        1 => state.cached=e.value(),
+                        _ => state.counts[1]=e.value(),
+                    }
+                }}}
             }
-            label{"Cache · Token" input{class:"qty",dir:"ltr",maxlength:10,inputmode:"numeric","aria-invalid":crate::public::quantity(&s.cached).is_none().to_string(),value:"{s.cached}",oninput:move |e|st.write().cached=e.value()}}
             div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","{output}"}}
         }
         p{class:"subtext","{w.disclaimer}"}
         h2{"{w.rate}"}
         div{class:"price-scroll",table{class:"price-table rates",
-          thead{tr{th{"{w.model}"}th{"{w.input}"}th{"Cache"}th{"{w.output}"}}}
+          thead{tr{th{"{w.model}"}th{"{w.uncached}"}th{"{w.cached}"}th{"{w.output}"}}}
           tbody{for (i,m) in items.iter().enumerate(){
              tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|{let mut v=st.write();v.market.current=i;v.command();},
                  td{button{dir:"ltr","aria-pressed":(s.market.current==i).to_string(),"{m.id}"}}
-                  for (n,label) in [w.input,"Cache",w.output].into_iter().enumerate(){
+                  for (n,label) in [w.uncached,w.cached,w.output].into_iter().enumerate(){
                       td{span{class:"rate-label","aria-hidden":"true","{label}"}bdi{dir:"ltr",{m.rate(n)}}}
                   }
              }
@@ -374,6 +384,15 @@ mod tests {
             model.estimate([1_000_000, 0, 1_000_000]),
             Some("$0.00000001 – $0.000000013".into())
         );
+    }
+    #[test]
+    fn navigating_to_a_model_does_not_set_a_preference() {
+        for &r in crate::catalog::REGIONS {
+            assert_eq!(
+                link(r, "console/play", "m&plan=quality"),
+                format!("{}?model=m%26plan%3Dquality", r.href("console/play"))
+            );
+        }
     }
     #[test]
     fn bad_quotes_never_fall_back_to_demo() {

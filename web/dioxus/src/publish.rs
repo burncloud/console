@@ -1,4 +1,5 @@
 //! Indexable routes and metadata use the same component tree and locale registry as WASM.
+use super::catalog::PUBLIC_ORIGIN as BASE;
 use super::{
     catalog::{model_page, unit, Region, MODELS, REGIONS},
     screen::App,
@@ -7,7 +8,6 @@ use dioxus::prelude::*;
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::{fs, io, path::Path};
-const BASE: &str = "https://www.burncloud.com";
 const PRIVATE: &[&str] = &[
     "login",
     "register",
@@ -45,6 +45,7 @@ fn description(r: Region, p: &str) -> (String, String) {
     }
     if let Some((_, n)) = r.topics().into_iter().find(|entry| entry.0 == p) {
         let text = match p {
+            "docs/auth" if !cfg!(feature = "preview") => w.auth_help,
             "docs/auth" => w.server,
             "docs/models" => w.available,
             "docs/errors" => w.errors,
@@ -243,7 +244,17 @@ fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<(
     fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
 }
 fn alias(out: &Path, p: &str, dest: &str) -> io::Result<()> {
-    let view = rsx! {head{meta{charset:"utf-8"}meta{name:"robots",content:"noindex,follow"}link{rel:"canonical",href:"{BASE}{dest}"}meta{http_equiv:"refresh",content:"0;url={dest}"}title{"BurnCloud"}}body{a{href:dest,"BurnCloud"}}};
+    let view = rsx! {
+        head {
+            meta { charset:"utf-8" }
+            meta { name:"robots", content:"noindex,follow" }
+            link { rel:"canonical", href:"{BASE}{dest}" }
+            noscript { meta { http_equiv:"refresh", content:"0;url={dest}" } }
+            script { r#type:"module", src:"/start.js" }
+            title { "BurnCloud" }
+        }
+        body { a { id:"legacy-destination", href:dest, "BurnCloud" } }
+    };
     write_page(out, p, REGIONS[0], view)
 }
 pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
@@ -313,6 +324,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn metadata_matches_live_and_preview_content() {
+        for &r in REGIONS {
+            let auth = description(r, "docs/auth").1;
+            let (expected, excluded) = if cfg!(feature = "preview") {
+                (r.w.server, r.w.auth_help)
+            } else {
+                (r.w.auth_help, r.w.server)
+            };
+            assert!(
+                auth.contains(expected) && !auth.contains(excluded),
+                "{}",
+                r.code
+            );
+            assert_ne!(r.w.uncached, r.w.cached);
+            let pricing = description(r, "pricing").1;
+            assert!(
+                !pricing.contains("BurnCloud")
+                    && !pricing.contains("官网")
+                    && !pricing.contains("官網")
+            );
+        }
+    }
+
+    #[test]
     fn ordinary_routes_have_no_terminal_controls() {
         for slug in [
             "",
@@ -330,6 +365,7 @@ mod tests {
                 "id=\"edition\"",
                 "id=\"command\"",
                 "<kbd",
+                "theme=amber",
                 "theme=phosphor",
                 "class=\"vents\"",
             ] {

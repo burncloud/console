@@ -1,6 +1,5 @@
 //! Explicit, billable customer calls. Keep the one-time input outside the reactive store.
-use super::{index, send, transact, Action, Change, Preference, Region, Session, State};
-use crate::catalog::PLANS;
+use super::{send, transact, Action, Region, Session, State};
 use crate::market;
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -130,7 +129,6 @@ pub(super) fn view(
     let cap = chat.cap.unwrap_or(256);
     let locked = state.waiting || state.pending.is_some();
     let can_run = site.market.current().is_some()
-        && state.api.preference().is_some()
         && !locked
         && chat.agreed
         && !chat.prompt.trim().is_empty()
@@ -147,8 +145,6 @@ pub(super) fn view(
         Some(_) => w.api_error,
         None => "",
     };
-    let suggestion = market::query("plan").and_then(|v| PLANS.iter().position(|&x| x == v));
-    let actual = state.api.preference().map(index);
     rsx! {
         div{class:"table-head",h2{"{w.play}"}bdi{if let Some(amount)=state.api.available(){"{w.funds} · "{super::signed(amount)}}}}
         if let Some(held)=state.api.held(){
@@ -157,31 +153,24 @@ pub(super) fn view(
         div{class:"table-head",label{"{w.model}"}div{style:"max-width:100%",{market::select(st,r,&site)}}}
         if let Some(offer)=site.market.current(){
             {market::tariff(r,offer)}
+            small{class:"tariff-unit","{w.price_unit}"}
         }
-        div{class:"table-head",span{"{w.priority}"}div{class:"tabs",
-            for (i,item) in [Preference::Cheapest,Preference::Stable,Preference::Quality].into_iter().enumerate(){
-                button{"aria-pressed":(actual==Some(i)).to_string(),disabled:locked || actual==Some(i),
-                  onclick:move |_|session.write().pending=Some(Change::Prefer(item)),{r.plan(i)}
-                  if suggestion==Some(i) && actual!=Some(i){" ↗"}
-                }
-            }
-        }}
         div{class:"table-head",
-            label{r#for:"play-key","API Key"}
+            label{r#for:"play-key","{w.key_label}"}
             a{class:"link",href:r.href("console/keys"),"{w.keys} →"}
         }
-        input{r#type:"password",id:"play-key",dir:"ltr",disabled:locked,autocomplete:"off",maxlength:97,style:"width:100%",placeholder:"API Key"}
+        input{r#type:"password",id:"play-key",dir:"ltr",disabled:locked,autocomplete:"off",maxlength:97,style:"width:100%",placeholder:"{w.key_label}"}
         div{class:"table-head",
-            label{r#for:"play-prompt","{w.input}"}
-            label{dir:"ltr","max_tokens " input{style:"max-width:8em",r#type:"number",min:1,max:4096,value:"{cap}",disabled:locked,oninput:move|e|session.write().chat.cap=Some(e.value().parse().unwrap_or(0))}}
+            label{r#for:"play-prompt","{w.message}"}
+            label{class:"output-cap","{w.max_output}" input{dir:"ltr",id:"play-limit",r#type:"number",min:1,max:4096,value:"{cap}",disabled:locked,oninput:move|e|session.write().chat.cap=Some(e.value().parse().unwrap_or(0))}}
         }
-        textarea{id:"play-prompt",dir:"auto",rows:"4",maxlength:8192,value:"{chat.prompt}",disabled:locked,placeholder:w.mean,oninput:move|e|session.write().chat.prompt=e.value()}
+        textarea{id:"play-prompt",dir:"auto",rows:"4",maxlength:8192,value:"{chat.prompt}",disabled:locked,placeholder:w.prompt_hint,oninput:move|e|session.write().chat.prompt=e.value()}
         div{class:"actions",
-            button{class:"link",disabled:locked,onclick:move |_|session.write().chat.prompt=w.mean.into(),"{w.example}"}
+            button{class:"link",disabled:locked,onclick:move |_|session.write().chat.prompt=w.mean.into(),"{w.use_example}"}
             label{input{id:"billable",r#type:"checkbox",checked:chat.agreed,disabled:locked,onchange:move|e|session.write().chat.agreed=e.checked()} " "{charge(r)}}
         }
         div{class:"actions",
-            button{class:"primary",id:"play-send",disabled:!can_run,onclick:move |_|submit(session,st),"{w.chat} →"}
+            button{class:"primary",id:"play-send",disabled:!can_run,onclick:move |_|submit(session,st),"{w.send}"}
             a{href:r.href("console/usage"),class:"link","{w.usage}"}
         }
         p{role:"status","{notice}"}

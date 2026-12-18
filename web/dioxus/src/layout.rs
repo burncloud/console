@@ -14,6 +14,24 @@ pub(super) fn styles(section: &str) -> Element {
 }
 
 const SHELL: &str = r"
+#modal.region-dialog{width:min(486px,calc(100% - 24px))}
+#modal .regions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#modal .regions a{min-height:44px;min-width:0;padding:.65em .85em;border:0}
+#modal .regions strong{flex:auto;min-width:0;overflow-wrap:anywhere;text-align:start}
+#modal .regions .auto{grid-column:1/-1;border-bottom:1px solid var(--dim);margin-block-end:4px}
+#modal .regions a[aria-current=page] strong:before{margin:0;margin-inline-end:.5em;vertical-align:.12em;box-shadow:none}
+#modal .regions a:focus-visible{outline:2px solid var(--hi);outline-offset:-2px}
+@media(max-width:379px){#modal .regions{grid-template-columns:1fr}}
+.page .doc .base-label{color:var(--soft);font-size:.9em;margin:.95em 0 .42em}
+.page .doc .baseurl{margin-top:0}
+.dash .output-cap{display:flex;gap:.7em;align-items:center;flex-wrap:wrap;min-width:0}
+.dash #play-limit{width:6.25em;max-width:100%;font-variant-numeric:tabular-nums}
+.dash .tariff-unit{display:block;color:var(--soft);text-align:end;margin-block:.45rem .8rem}
+.dash .preferences{margin-block-start:.9rem}
+.doc p,.dash .subtext{overflow-wrap:anywhere}
+.model-arrow{display:block;width:.46em;height:.46em;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(135deg)}
+.model-arrow.next-model,[dir=rtl] .model-arrow{transform:rotate(-45deg)}
+[dir=rtl] .model-arrow.next-model{transform:rotate(135deg)}
 /* Touch targets and safe areas across the public site and console. */
 :root[data-edition=phosphor] footer{
   padding-bottom:env(safe-area-inset-bottom,0px);
@@ -167,7 +185,6 @@ select option{color:var(--text);background-color:var(--glass)}
   :root[data-edition=modern] .hero-row>span{font-weight:500}
   :root[data-edition=modern] .try{display:grid;grid-template-columns:minmax(0,1fr);width:min(100%,25em)}
   :root[data-edition=modern] .try .hero-row{margin:0;gap:1em;grid-template-columns:4.25em minmax(0,1fr);align-items:center}
-  :root[data-edition=modern] .try .hero-row:has(.pick){margin-top:14px}
   :root[data-edition=modern] .try .hero-row :is(.pick,select.selectmodel){width:100%}
   :root[data-edition=modern] .try .actions{display:grid;grid-template-columns:1.13fr 1fr;gap:.78em}
   :root[data-edition=modern] .try .actions :is(.primary,.view-code){min-width:0;width:100%;white-space:normal;line-height:1.35;padding-inline:.75em}
@@ -404,6 +421,9 @@ const WORKSPACE: &str = r#"
   .page .side a,.operations .side button{border-radius:10px}
   .page .heading{gap:1em}
   .dash .model-id{border:1px solid var(--line);background:var(--control)}
+  .dash .account-id{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.2em .8em}
+  .dash .account-id code{font-size:clamp(.75rem,3.19vw,.94rem);max-width:100%;overflow-wrap:anywhere;user-select:all}
+  .dash .account-id button{margin-inline-start:auto}
   .dash .preferences button{background-color:var(--control);border-radius:13px}
   .dash .preferences button[aria-pressed=true]{border-color:var(--accent-line);background:var(--accent-fill)}
   .dash .preferences .bc-icon{height:1.35em;width:1.35em}
@@ -442,6 +462,7 @@ const WORKSPACE: &str = r#"
   .page .doc .baseurl button{margin-inline-start:auto;min-height:42px}
   .page .doc .baseurl code{padding-block:.45em}
   .page .doc .snippet pre{white-space:pre;overflow-x:auto;overscroll-behavior-inline:contain;max-width:100%}
+  .page .doc .snippet pre code{white-space:inherit;word-break:normal;overflow-wrap:normal}
   .page .doc .snippet{min-width:0;max-width:100%}
   .page .side a{text-wrap:balance;hyphens:auto}
   .page .dash .table-head{gap:.5em}

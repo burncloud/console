@@ -1,5 +1,5 @@
 //! Signals, platform events and the web entry point shared with the static renderer.
-use crate::catalog::{Call, Popup, Region, State, MODELS, PLANS};
+use crate::catalog::{Call, Popup, Region, State, MODELS};
 use dioxus::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -18,8 +18,36 @@ pub fn bridge(_kind: &str, _value: &str) -> String {
     String::new()
 }
 #[cfg(target_arch = "wasm32")]
+/// Resolve legacy links with their query and fragment before mounting the application.
 pub fn launch() {
+    if let Some(window) = web_sys::window() {
+        if let Some(path) = window
+            .document()
+            .and_then(|doc| doc.get_element_by_id("legacy-destination"))
+            .and_then(|link| link.get_attribute("href"))
+        {
+            let location = window.location();
+            let search = location.search().unwrap_or_default();
+            let hash = location.hash().unwrap_or_default();
+            if let Some(dest) = alias_target(&path, &search, &hash) {
+                let _ = location.replace(&dest);
+            }
+            return;
+        }
+    }
     dioxus_web::launch::launch_cfg(browser, dioxus_web::Config::new());
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn alias_target(path: &str, search: &str, hash: &str) -> Option<String> {
+    (path.starts_with('/')
+        && path.ends_with('/')
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/-_.".contains(&b))
+        && !path.split('/').any(|part| matches!(part, "." | "..")))
+    .then(|| format!("{path}{search}{hash}"))
 }
 #[cfg(target_arch = "wasm32")]
 fn browser() -> Element {
@@ -45,17 +73,28 @@ fn browser() -> Element {
     }
     rsx! {crate::screen::App{locale,route}}
 }
-pub fn phosphor() -> bool {
-    crate::market::query("theme").as_deref() == Some("phosphor")
+pub fn amber() -> bool {
+    crate::market::query("theme").as_deref() == Some("amber")
 }
 
-/// Save only the two color choices. The terminal is scoped to this address, even across tabs.
+/// The URL selects the terminal. A temporary green tint never changes other pages or tabs.
 pub fn palette(s: &State) {
-    bridge("theme", &format!("false,{},{}", s.light, s.green));
-    #[cfg(target_arch = "wasm32")]
     if s.classic {
+        #[cfg(target_arch = "wasm32")]
         apply_palette(&format!("true,{},{}", s.light, s.green));
+    } else {
+        bridge("theme", &format!("false,{},false", s.light));
     }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn without_theme(search: &str) -> String {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|part| !part.is_empty() && *part != "theme" && !part.starts_with("theme="))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -77,7 +116,7 @@ fn shortcuts(r: Region) {
                 _ => return,
             };
             e.stop_propagation();
-            if phosphor()
+            if amber()
                 && web_sys::window()
                     .and_then(|w| w.document())
                     .is_none_or(|doc| doc.get_element_by_id("modal").is_none())
@@ -102,12 +141,17 @@ pub fn automatic(path: &str) {
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.remove_item("bc26:language");
         }
-        go(*region, path);
+        if let Some(model) = crate::market::query("model") {
+            bridge("go", &crate::market::link(*region, path, &model));
+        } else {
+            go(*region, path);
+        }
         return;
     }
     bridge("auto", path);
 }
 
+/// Restore the modern light/dark preference, but choose the terminal only from the current URL.
 pub fn initial() -> State {
     let opts = bridge("appearance", "");
     let mut model = State {
@@ -121,13 +165,16 @@ pub fn initial() -> State {
         } else {
             crate::catalog::Store::default()
         },
-        classic: phosphor(),
+        classic: amber(),
         light: opts.contains('d'),
-        green: opts.contains('g'),
+        green: false,
         day: bridge("filter", ""),
         ..State::default()
     };
-    if opts.contains('p') || model.classic {
+    if opts.contains('p') {
+        bridge("theme", &format!("false,{},false", model.light));
+    }
+    if model.classic {
         palette(&model);
     }
     if !cfg!(feature = "preview") {
@@ -151,14 +198,36 @@ pub fn initial() -> State {
     model.recollect();
     model
 }
-pub fn copy(mut st: Signal<State>, label: &str, content: &str) {
-    if bridge("copy", content) == "ok" {
-        st.write().status = label.into();
-    } else {
-        let mut s = st.write();
-        content.clone_into(&mut s.copy);
-        s.open(Popup::ManualCopy);
+#[cfg(target_arch = "wasm32")]
+async fn write_clipboard(content: &str) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let clipboard = window.navigator().clipboard();
+    if clipboard.is_null() || clipboard.is_undefined() {
+        return false;
     }
+    wasm_bindgen_futures::JsFuture::from(clipboard.write_text(content))
+        .await
+        .is_ok()
+}
+#[cfg(not(target_arch = "wasm32"))]
+async fn write_clipboard(_content: &str) -> bool {
+    std::future::ready(false).await
+}
+
+fn copy(mut st: Signal<State>, label: &'static str, content: String) {
+    st.write().status.clear();
+    spawn(async move {
+        let copied = write_clipboard(&content).await;
+        let mut state = st.write();
+        if copied {
+            state.status = label.into();
+        } else {
+            state.copy = content;
+            state.open(Popup::ManualCopy);
+        }
+    });
 }
 pub fn go(r: Region, slug: &str) {
     bridge("go", &r.href(slug));
@@ -175,8 +244,9 @@ pub fn execute(st: &mut State, r: Region) {
         {
             #[cfg(target_arch = "wasm32")]
             if let Some(window) = web_sys::window() {
-                if let Ok(path) = window.location().pathname() {
-                    bridge("go", &path);
+                let location = window.location();
+                if let Ok(search) = location.search() {
+                    let _ = location.set_search(&without_theme(&search));
                 }
             }
         }
@@ -198,20 +268,9 @@ pub fn execute(st: &mut State, r: Region) {
                     st.open(Popup::Help);
                     return;
                 };
-                let scheme = args.next().map(|raw| raw.trim_start_matches("--"));
                 if args.next().is_some() {
                     st.open(Popup::Help);
                     return;
-                }
-                if let Some(name) = scheme {
-                    let Some(i) = PLANS
-                        .iter()
-                        .position(|&n| n == name || n == "cheapest" && name == "cost")
-                    else {
-                        st.open(Popup::Help);
-                        return;
-                    };
-                    st.choose_plan(i);
                 }
                 if cfg!(feature = "preview") {
                     st.model_choice(index);
@@ -245,7 +304,7 @@ pub fn copy_button(
     done: &'static str,
     content: String,
 ) -> Element {
-    rsx! {button{class:"link",onclick:move |_|copy(st,done,&content),"{title}"}}
+    rsx! {button{class:"link",onclick:move |_|copy(st,done,content.clone()),"{title}"}}
 }
 pub fn input_button(
     mut st: Signal<State>,
@@ -309,4 +368,43 @@ pub fn credentials() -> Option<(String, String)> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn credentials() -> Option<(String, String)> {
     None
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::{alias_target, without_theme};
+
+    #[test]
+    fn legacy_links_keep_the_theme_and_selected_model_on_this_site() {
+        for &region in crate::catalog::REGIONS {
+            let path = region.href("docs");
+            let search = "?theme=amber&model=example%2Fv1";
+            assert_eq!(
+                alias_target(&path, search, "#example"),
+                Some(format!("{path}{search}#example"))
+            );
+        }
+        for path in [
+            "//other/",
+            "/../",
+            "https://other/",
+            "/\\other/",
+            "/%2Fother/",
+        ] {
+            assert!(alias_target(path, "?theme=amber", "").is_none());
+        }
+    }
+
+    #[test]
+    fn modern_keeps_the_model_and_date_without_reencoding() {
+        assert_eq!(without_theme("?theme=amber"), "");
+        assert_eq!(
+            without_theme("?model=x%2Fy&theme=amber&day=2026-12-18"),
+            "model=x%2Fy&day=2026-12-18"
+        );
+        assert_eq!(
+            without_theme("?theme=amber&theme=old&theme_id=2&model=theme%3Damber"),
+            "theme_id=2&model=theme%3Damber"
+        );
+    }
 }
