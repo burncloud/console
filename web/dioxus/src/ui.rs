@@ -18,8 +18,36 @@ pub fn bridge(_kind: &str, _value: &str) -> String {
     String::new()
 }
 #[cfg(target_arch = "wasm32")]
+/// Resolve legacy links with their query and fragment before mounting the application.
 pub fn launch() {
+    if let Some(window) = web_sys::window() {
+        if let Some(path) = window
+            .document()
+            .and_then(|doc| doc.get_element_by_id("legacy-destination"))
+            .and_then(|link| link.get_attribute("href"))
+        {
+            let location = window.location();
+            let search = location.search().unwrap_or_default();
+            let hash = location.hash().unwrap_or_default();
+            if let Some(dest) = alias_target(&path, &search, &hash) {
+                let _ = location.replace(&dest);
+            }
+            return;
+        }
+    }
     dioxus_web::launch::launch_cfg(browser, dioxus_web::Config::new());
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn alias_target(path: &str, search: &str, hash: &str) -> Option<String> {
+    (path.starts_with('/')
+        && path.ends_with('/')
+        && !path.contains("//")
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/-_.".contains(&b))
+        && !path.split('/').any(|part| matches!(part, "." | "..")))
+    .then(|| format!("{path}{search}{hash}"))
 }
 #[cfg(target_arch = "wasm32")]
 fn browser() -> Element {
@@ -344,7 +372,28 @@ pub fn credentials() -> Option<(String, String)> {
 
 #[cfg(test)]
 mod theme_tests {
-    use super::without_theme;
+    use super::{alias_target, without_theme};
+
+    #[test]
+    fn legacy_links_keep_the_theme_and_selected_model_on_this_site() {
+        for &region in crate::catalog::REGIONS {
+            let path = region.href("docs");
+            let search = "?theme=amber&model=example%2Fv1";
+            assert_eq!(
+                alias_target(&path, search, "#example"),
+                Some(format!("{path}{search}#example"))
+            );
+        }
+        for path in [
+            "//other/",
+            "/../",
+            "https://other/",
+            "/\\other/",
+            "/%2Fother/",
+        ] {
+            assert!(alias_target(path, "?theme=amber", "").is_none());
+        }
+    }
 
     #[test]
     fn modern_keeps_the_model_and_date_without_reencoding() {

@@ -244,7 +244,17 @@ fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<(
     fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
 }
 fn alias(out: &Path, p: &str, dest: &str) -> io::Result<()> {
-    let view = rsx! {head{meta{charset:"utf-8"}meta{name:"robots",content:"noindex,follow"}link{rel:"canonical",href:"{BASE}{dest}"}meta{http_equiv:"refresh",content:"0;url={dest}"}title{"BurnCloud"}}body{a{href:dest,"BurnCloud"}}};
+    let view = rsx! {
+        head {
+            meta { charset:"utf-8" }
+            meta { name:"robots", content:"noindex,follow" }
+            link { rel:"canonical", href:"{BASE}{dest}" }
+            noscript { meta { http_equiv:"refresh", content:"0;url={dest}" } }
+            script { r#type:"module", src:"/start.js" }
+            title { "BurnCloud" }
+        }
+        body { a { id:"legacy-destination", href:dest, "BurnCloud" } }
+    };
     write_page(out, p, REGIONS[0], view)
 }
 pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
