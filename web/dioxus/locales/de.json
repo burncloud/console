@@ -124,6 +124,7 @@
   "hide_hint": "Schlüssel jetzt speichern. Er verschwindet nach 60 Sekunden oder beim Tabwechsel.",
   "api_error": "Anfrage unbestätigt. Vor einem neuen Versuch aktualisieren und Ergebnis prüfen.",
   "sign_error": "Benutzernamen und Passwort prüfen.",
+  "username_taken": "Dieser Benutzername ist bereits registriert. Wählen Sie einen anderen Namen oder melden Sie sich an.",
   "refresh": "Aktualisieren",
   "disable": "Deaktivieren"
 }

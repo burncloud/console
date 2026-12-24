@@ -124,6 +124,7 @@
   "hide_hint": "Anahtarı şimdi kaydedin. 60 saniye sonra veya sekmeden ayrıldığınızda kaybolur.",
   "api_error": "İstek doğrulanamadı. Yeniden denemeden önce yenileyip sonucu kontrol edin.",
   "sign_error": "Kullanıcı adını ve parolayı kontrol edin.",
+  "username_taken": "Bu kullanıcı adı zaten kayıtlı. Başka bir ad seçin veya giriş yapın.",
   "refresh": "Yenile",
   "disable": "Devre dışı bırak"
 }

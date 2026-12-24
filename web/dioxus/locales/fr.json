@@ -124,6 +124,7 @@
   "hide_hint": "Enregistrez la clé. Elle disparaît après 60 secondes ou en quittant cet onglet.",
   "api_error": "Demande non confirmée. Actualisez et vérifiez le résultat avant de réessayer.",
   "sign_error": "Vérifiez le nom et le mot de passe.",
+  "username_taken": "Ce nom d'utilisateur est déjà enregistré. Choisissez-en un autre ou connectez-vous.",
   "refresh": "Actualiser",
   "disable": "Désactiver"
 }

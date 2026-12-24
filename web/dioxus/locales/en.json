@@ -124,6 +124,7 @@
   "hide_hint": "Save this key now. It disappears in 60 seconds or when you leave this tab.",
   "api_error": "Request not confirmed. Refresh to check the result before trying again.",
   "sign_error": "Check the username and password.",
+  "username_taken": "This username is already registered. Choose another username or sign in.",
   "refresh": "Refresh",
   "disable": "Disable"
 }

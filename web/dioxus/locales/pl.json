@@ -124,6 +124,7 @@
   "hide_hint": "Zapisz klucz. Zniknie po 60 sekundach lub po zmianie karty.",
   "api_error": "Brak potwierdzenia. Odśwież i sprawdź wynik przed ponowieniem.",
   "sign_error": "Sprawdź nazwę i hasło.",
+  "username_taken": "Ta nazwa użytkownika jest już zarejestrowana. Wybierz inną lub zaloguj się.",
   "refresh": "Odśwież",
   "disable": "Wyłącz"
 }

@@ -124,6 +124,7 @@
   "hide_hint": "Salva la chiave. Scompare dopo 60 secondi o quando esci da questa scheda.",
   "api_error": "Richiesta non confermata. Aggiorna e verifica prima di riprovare.",
   "sign_error": "Controlla nome utente e password.",
+  "username_taken": "Questo nome utente è già registrato. Scegline un altro oppure accedi.",
   "refresh": "Aggiorna",
   "disable": "Disattiva"
 }

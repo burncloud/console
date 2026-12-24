@@ -124,6 +124,7 @@
   "hide_hint": "Salve a chave agora. Ela desaparece em 60 segundos ou ao sair desta aba.",
   "api_error": "Solicitação não confirmada. Atualize e confira o resultado antes de tentar de novo.",
   "sign_error": "Confira o usuário e a senha.",
+  "username_taken": "Este nome de usuário já está cadastrado. Escolha outro ou entre na conta.",
   "refresh": "Atualizar",
   "disable": "Desativar"
 }

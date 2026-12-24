@@ -124,6 +124,7 @@
   "hide_hint": "Sla de sleutel op. Deze verdwijnt na 60 seconden of als je dit tabblad verlaat.",
   "api_error": "Verzoek niet bevestigd. Vernieuw en controleer het resultaat voordat je het opnieuw probeert.",
   "sign_error": "Controleer gebruikersnaam en wachtwoord.",
+  "username_taken": "Deze gebruikersnaam is al geregistreerd. Kies een andere naam of log in.",
   "refresh": "Vernieuwen",
   "disable": "Uitschakelen"
 }

@@ -105,6 +105,7 @@ summary{cursor:pointer;padding:.76em 0}
 #hint:empty{display:none}
 #hint b{color:var(--text);letter-spacing:.1em}
 #hint .link,.guest{text-decoration:underline;text-underline-offset:4px}
+#hint.auth-error{color:var(--error,#ffb4a8);background:var(--error-fill,#ff5c4a28);border:1px solid var(--error-line,#ff8a7888);border-inline-start:4px solid var(--error,#ffb4a8);border-radius:10px;padding:.72em .9em;font-weight:600;line-height:1.5}
 .guest{width:100%;margin-top:.62em;font-size:1rem}
 .banner{border-block:1px dashed var(--line);margin:0 0 1.65em;padding-block:.17em;overflow-wrap:anywhere}
 .banner button,.banner a{flex:none}
