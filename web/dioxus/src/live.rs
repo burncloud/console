@@ -224,16 +224,16 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     });
     let state = session.read();
     let login = matches!(route.as_str(), "login" | "register");
-    let prompt = match state.error {
-        Some(Fault::Unauthorized | Fault::Invalid) if login => label.sign_error,
-        Some(Fault::Unauthorized) => label.signin,
-        Some(Fault::RateLimited) => label.retry,
-        Some(_) => label.api_error,
-        None if state.waiting => "…",
-        None => "",
-    };
+    let prompt = notice(state.error, state.waiting, &route, r);
     if login {
-        return auth(session, r, &st.read(), route == "register", prompt);
+        return auth(
+            session,
+            r,
+            &st.read(),
+            route == "register",
+            prompt,
+            state.error.is_some(),
+        );
     }
     let Some(user) = state.api.username() else {
         return rsx! {section{class:"page signed-out",
@@ -273,6 +273,20 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     }
 }
 
+fn notice(error: Option<Fault>, waiting: bool, route: &str, region: Region) -> &'static str {
+    let words = region.w;
+    let login = matches!(route, "login" | "register");
+    match error {
+        Some(Fault::Http(409)) if route == "register" => labels::username_taken(region),
+        Some(Fault::Unauthorized | Fault::Invalid) if login => words.sign_error,
+        Some(Fault::Unauthorized) => words.signin,
+        Some(Fault::RateLimited) => words.retry,
+        Some(_) => words.api_error,
+        None if waiting => "…",
+        None => "",
+    }
+}
+
 fn resume(r: Region, dest: &str) -> String {
     if let Some(id) = crate::market::query("model") {
         crate::market::link(r, dest, &id)
@@ -281,7 +295,14 @@ fn resume(r: Region, dest: &str) -> String {
     }
 }
 
-fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt: &str) -> Element {
+fn auth(
+    session: Signal<Session>,
+    r: Region,
+    view: &State,
+    signup: bool,
+    prompt: &str,
+    error: bool,
+) -> Element {
     let label = r.w;
     let image = if !view.classic {
         "/console-glass.svg"
@@ -339,7 +360,7 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
           label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"{label.password}"}
             if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
           }
-          div{id:"hint",role:"status","{prompt}"}
+          div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
           button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
        }
@@ -556,5 +577,122 @@ mod tests {
     fn display_negative_balance_without_rounding() {
         assert_eq!(signed(-1), "−$0.000000001");
         assert_eq!(signed(i64::MIN), "−$9223372036.854775808");
+    }
+    #[test]
+    fn register_conflict_tells_the_user_the_username_is_taken() {
+        let mut client = Client::default();
+        let request = client
+            .request(Action::Register {
+                username: "burncloud".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            client.receive(409, r#"{"error":"registration_conflict"}"#),
+            Err(Fault::Http(409))
+        );
+        assert_eq!(request.path, "/console/v1/register");
+        let mut taken_client = Client::default();
+        taken_client
+            .request(Action::Register {
+                username: "burncloud".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            taken_client.receive(409, r#"{"error":"username_taken"}"#),
+            Err(Fault::Http(409))
+        );
+        let messages = REGIONS
+            .iter()
+            .map(|&region| labels::username_taken(region))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(messages.len(), REGIONS.len());
+        for &region in REGIONS {
+            let taken = notice(Some(Fault::Http(409)), false, "register", region);
+            assert_eq!(taken, labels::username_taken(region));
+            assert_ne!(taken, region.w.api_error);
+            assert_ne!(taken.trim(), "");
+            assert_eq!(
+                notice(Some(Fault::Http(409)), false, "login", region),
+                region.w.api_error
+            );
+            assert_eq!(
+                notice(Some(Fault::Http(503)), false, "register", region),
+                region.w.api_error
+            );
+            assert_eq!(
+                notice(Some(Fault::Unauthorized), false, "register", region),
+                region.w.sign_error
+            );
+            assert_eq!(
+                notice(Some(Fault::RateLimited), false, "register", region),
+                region.w.retry
+            );
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        assert_eq!(
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[zh]),
+            "该用户名已被注册。请换一个用户名，或直接登录。"
+        );
+        assert_eq!(
+            REGIONS[zh].w.api_error,
+            "请求未确认。请先刷新核对结果，再决定是否重试。"
+        );
+        let en = REGIONS
+            .iter()
+            .position(|region| region.code == "en")
+            .expect("en locale");
+        assert_eq!(
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[en]),
+            "This username is already registered. Choose another username or sign in."
+        );
+        assert_eq!(
+            REGIONS[en].w.api_error,
+            "Request not confirmed. Refresh to check the result before trying again."
+        );
+    }
+    #[test]
+    fn register_conflict_prompt_is_a_visible_alert() {
+        #[component]
+        fn AuthPrompt(locale: usize, signup: bool) -> Element {
+            let session = use_signal(Session::default);
+            let region = REGIONS[locale];
+            let prompt = notice(
+                Some(Fault::Http(409)),
+                false,
+                if signup { "register" } else { "login" },
+                region,
+            );
+            auth(session, region, &State::default(), signup, prompt, true)
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        let en = REGIONS
+            .iter()
+            .position(|region| region.code == "en")
+            .expect("en locale");
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: true } });
+        assert!(html.contains("该用户名已被注册。请换一个用户名，或直接登录。"));
+        assert!(html.contains("auth-error"));
+        assert!(html.contains("role=\"alert\""));
+        assert!(!html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: en, signup: true } });
+        assert!(html
+            .contains("This username is already registered. Choose another username or sign in."));
+        assert!(html.contains("auth-error"));
+        assert!(!html
+            .contains("Request not confirmed. Refresh to check the result before trying again."));
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: false } });
+        assert!(html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
+        assert!(!html.contains("auth-error"));
+        let css = include_str!("layout.rs");
+        assert!(css.contains("#hint.auth-error"));
+        assert!(css.contains("color:#ffb4a8"));
     }
 }
