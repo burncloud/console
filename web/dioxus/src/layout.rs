@@ -348,6 +348,10 @@ const WORKSPACE: &str = r#"
 .page .snippet .codebar button{min-height:40px}
 .page .side a .bc-icon{flex-shrink:0}
 .auth-panel #hint:empty,.actions:empty,.operations .page p[role=status]:empty,.dash p[role=status]:empty{display:none}
+#hint.auth-error{color:#ffb4a8;background:#ff5c4a28;border:1px solid #ff8a7888;border-inline-start:4px solid #ffb4a8;border-radius:10px;padding:.72em .9em;font-weight:600;line-height:1.5}
+:root[data-color=day] #hint.auth-error{color:#9f1d16;background:#fdecea;border-color:#e7a39c;border-inline-start-color:#9f1d16}
+:root[data-edition=phosphor] #hint.auth-error{color:#ffb199;background:#ff6a4a22;border-color:#ff8a7088;border-inline-start-color:#ffb199;border-radius:0}
+:root[data-edition=phosphor][data-color=amber] #hint.auth-error{color:#ffc4b0;background:#ff6a4a28;border-color:#ff9a7a88;border-inline-start-color:#ffc4b0}
 .page .banner{gap:1rem;flex-wrap:wrap;margin-bottom:1.4em}
 .banner :is(span,bdi,code){min-width:0;overflow-wrap:anywhere}
 .banner [role=status]:empty{display:none}

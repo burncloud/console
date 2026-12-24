@@ -46,7 +46,6 @@
   --cta:linear-gradient(108deg,#2973fd,#4158ed);--cta-hi:linear-gradient(110deg,#3886ff,#5168fd);
   --word:linear-gradient(110deg,#fff 2%,#f4faff 39%,#afd6ff 75%,#929fff 100%);
   --amber-mark:#ffc572;--violet:#c1affe;--tide:#75e3cf;
-  --error:#ffb4a8;--error-fill:#ff5c4a28;--error-line:#ff8a7888;
 }
 :root[data-color=day]{
   color-scheme:light;
@@ -57,7 +56,6 @@
   --accent:#2366dc;--accent-fill:#397fff19;--accent-line:#246ff578;
   --word:linear-gradient(110deg,#101f41 0%,#192d60 39%,#185fdd 75%,#6441e4 100%);
   --amber-mark:#a15b08;--violet:#694dc3;--tide:#007564;
-  --error:#9f1d16;--error-fill:#fdecea;--error-line:#e7a39c;
 }
 :root[data-edition=modern]{
   body{background:var(--glass);font-family:var(--sans);color:var(--body);-webkit-font-smoothing:antialiased}

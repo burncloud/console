@@ -37,6 +37,33 @@ pub(super) fn labels(r: Region) -> Labels {
     }
 }
 
+pub(super) fn username_taken(r: Region) -> &'static str {
+    match r.code {
+        "zh-cn" => "该用户名已被注册。请换一个用户名，或直接登录。",
+        "zh-tw" => "此使用者名稱已被註冊。請改用其他名稱，或直接登入。",
+        "ja" => "このユーザー名はすでに登録されています。別のユーザー名を使うか、ログインしてください。",
+        "ko" => "이미 등록된 사용자 이름입니다. 다른 이름을 사용하거나 로그인하세요.",
+        "de" => {
+            "Dieser Benutzername ist bereits registriert. Wählen Sie einen anderen Namen oder melden Sie sich an."
+        }
+        "es" => "Este nombre de usuario ya está registrado. Elige otro o inicia sesión.",
+        "ar" => "اسم المستخدم هذا مسجّل بالفعل. اختر اسمًا آخر أو سجّل الدخول.",
+        "fr" => {
+            "Ce nom d'utilisateur est déjà enregistré. Choisissez-en un autre ou connectez-vous."
+        }
+        "pt" => "Este nome de usuário já está cadastrado. Escolha outro ou entre na conta.",
+        "ru" => "Это имя пользователя уже зарегистрировано. Выберите другое имя или войдите.",
+        "tr" => "Bu kullanıcı adı zaten kayıtlı. Başka bir ad seçin veya giriş yapın.",
+        "pl" => "Ta nazwa użytkownika jest już zarejestrowana. Wybierz inną lub zaloguj się.",
+        "nl" => "Deze gebruikersnaam is al geregistreerd. Kies een andere naam of log in.",
+        "it" => "Questo nome utente è già registrato. Scegline un altro oppure accedi.",
+        "vi" => "Tên người dùng này đã được đăng ký. Hãy chọn tên khác hoặc đăng nhập.",
+        "bg" => "Това потребителско име вече е регистрирано. Изберете друго или влезте.",
+        "fa" => "این نام کاربری قبلاً ثبت شده است. نام دیگری انتخاب کنید یا وارد شوید.",
+        _ => "This username is already registered. Choose another username or sign in.",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,5 +75,14 @@ mod tests {
             .map(|&r| labels(r).receipt)
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(messages.len(), locales.len());
+        let taken = locales
+            .iter()
+            .map(|&r| username_taken(r))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(taken.len(), locales.len());
+        assert_eq!(
+            username_taken(locales[1]),
+            "该用户名已被注册。请换一个用户名，或直接登录。"
+        );
     }
 }

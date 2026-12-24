@@ -3,7 +3,7 @@ mod chat;
 pub(crate) mod identity;
 mod labels;
 mod usage;
-use crate::catalog::{dollars, Region, State, Words, REGIONS};
+use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now};
 use burncloud_console_web::{
     client::{Action, Client, Entry, Fault, Preference, Request},
@@ -224,7 +224,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     });
     let state = session.read();
     let login = matches!(route.as_str(), "login" | "register");
-    let prompt = notice(state.error, state.waiting, &route, label);
+    let prompt = notice(state.error, state.waiting, &route, r);
     if login {
         return auth(
             session,
@@ -273,10 +273,11 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     }
 }
 
-fn notice(error: Option<Fault>, waiting: bool, route: &str, words: &Words) -> &'static str {
+fn notice(error: Option<Fault>, waiting: bool, route: &str, region: Region) -> &'static str {
+    let words = region.w;
     let login = matches!(route, "login" | "register");
     match error {
-        Some(Fault::Http(409)) if route == "register" => words.username_taken,
+        Some(Fault::Http(409)) if route == "register" => labels::username_taken(region),
         Some(Fault::Unauthorized | Fault::Invalid) if login => words.sign_error,
         Some(Fault::Unauthorized) => words.signin,
         Some(Fault::RateLimited) => words.retry,
@@ -604,28 +605,28 @@ mod tests {
         );
         let messages = REGIONS
             .iter()
-            .map(|region| region.w.username_taken)
+            .map(|&region| labels::username_taken(region))
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(messages.len(), REGIONS.len());
-        for region in REGIONS {
-            let taken = notice(Some(Fault::Http(409)), false, "register", region.w);
-            assert_eq!(taken, region.w.username_taken);
+        for &region in REGIONS {
+            let taken = notice(Some(Fault::Http(409)), false, "register", region);
+            assert_eq!(taken, labels::username_taken(region));
             assert_ne!(taken, region.w.api_error);
             assert_ne!(taken.trim(), "");
             assert_eq!(
-                notice(Some(Fault::Http(409)), false, "login", region.w),
+                notice(Some(Fault::Http(409)), false, "login", region),
                 region.w.api_error
             );
             assert_eq!(
-                notice(Some(Fault::Http(503)), false, "register", region.w),
+                notice(Some(Fault::Http(503)), false, "register", region),
                 region.w.api_error
             );
             assert_eq!(
-                notice(Some(Fault::Unauthorized), false, "register", region.w),
+                notice(Some(Fault::Unauthorized), false, "register", region),
                 region.w.sign_error
             );
             assert_eq!(
-                notice(Some(Fault::RateLimited), false, "register", region.w),
+                notice(Some(Fault::RateLimited), false, "register", region),
                 region.w.retry
             );
         }
@@ -634,7 +635,7 @@ mod tests {
             .position(|region| region.code == "zh-cn")
             .expect("zh-cn locale");
         assert_eq!(
-            notice(Some(Fault::Http(409)), false, "register", REGIONS[zh].w),
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[zh]),
             "该用户名已被注册。请换一个用户名，或直接登录。"
         );
         assert_eq!(
@@ -646,7 +647,7 @@ mod tests {
             .position(|region| region.code == "en")
             .expect("en locale");
         assert_eq!(
-            notice(Some(Fault::Http(409)), false, "register", REGIONS[en].w),
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[en]),
             "This username is already registered. Choose another username or sign in."
         );
         assert_eq!(
@@ -664,7 +665,7 @@ mod tests {
                 Some(Fault::Http(409)),
                 false,
                 if signup { "register" } else { "login" },
-                region.w,
+                region,
             );
             auth(session, region, &State::default(), signup, prompt, true)
         }
@@ -690,8 +691,8 @@ mod tests {
         let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: false } });
         assert!(html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
         assert!(!html.contains("auth-error"));
-        let css = include_str!("../world/content.css");
+        let css = include_str!("layout.rs");
         assert!(css.contains("#hint.auth-error"));
-        assert!(css.contains("color:var(--error,#ffb4a8)"));
+        assert!(css.contains("color:#ffb4a8"));
     }
 }

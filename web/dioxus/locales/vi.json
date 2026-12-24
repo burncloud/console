@@ -124,7 +124,6 @@
   "hide_hint": "Lưu khóa ngay. Khóa sẽ ẩn sau 60 giây hoặc khi bạn rời thẻ này.",
   "api_error": "Chưa xác nhận yêu cầu. Hãy làm mới và kiểm tra kết quả trước khi thử lại.",
   "sign_error": "Kiểm tra tên người dùng và mật khẩu.",
-  "username_taken": "Tên người dùng này đã được đăng ký. Hãy chọn tên khác hoặc đăng nhập.",
   "refresh": "Làm mới",
   "disable": "Vô hiệu hóa"
 }

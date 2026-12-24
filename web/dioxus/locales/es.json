@@ -124,7 +124,6 @@
   "hide_hint": "Guarda la clave ahora. Desaparece en 60 segundos o al cambiar de pestaña.",
   "api_error": "Solicitud sin confirmar. Actualiza y comprueba el resultado antes de reintentar.",
   "sign_error": "Comprueba el usuario y la contraseña.",
-  "username_taken": "Este nombre de usuario ya está registrado. Elige otro o inicia sesión.",
   "refresh": "Actualizar",
   "disable": "Desactivar"
 }
