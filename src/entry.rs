@@ -435,12 +435,12 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
     }
     if req.method == "GET" {
         check_host(&req, &state.origin)?;
-        if let Some(page) = state.assets.page(path, state.ops) {
+        if let Some(page) = state.assets.page(path, state.ops, &req.headers) {
             return Ok(page);
         }
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
-        if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {
+        if state.readiness.ready() && state.assets.has_page("/console/play/", false) {
             return Ok(data(&json!({"ready":true})));
         }
         return Err(error(503, "not_ready"));
@@ -473,7 +473,7 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
         return Ok(data(&customer::public_catalog(&state.db).await?));
     }
     if req.method == "GET" && req.uri.query().is_none() {
-        if let Some(asset) = state.assets.get(path, state.ops) {
+        if let Some(asset) = state.assets.get(path, state.ops, &req.headers) {
             return Ok(asset);
         }
     }
@@ -567,5 +567,17 @@ mod tests {
             target(false, "/keys/disable", valid),
             "key_id=1234567890abcdef1234567890abcdef"
         );
+    }
+    #[test]
+    fn api_responses_stay_uncached() {
+        let api = secure(data(&json!({"ok":true})));
+        assert_eq!(api.headers()["cache-control"], "no-store");
+        let mut page = Response::new(Body::empty());
+        page.headers_mut().insert(
+            "cache-control",
+            HeaderValue::from_static("public, no-cache"),
+        );
+        let page = secure(page);
+        assert_eq!(page.headers()["cache-control"], "public, no-cache");
     }
 }

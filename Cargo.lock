@@ -173,6 +173,7 @@ dependencies = [
  "interfaces",
  "js-sys",
  "kernel",
+ "miniz_oxide",
  "ratatui 0.21.0",
  "ratzilla",
  "ring",
