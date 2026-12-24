@@ -282,7 +282,7 @@ impl Controller {
             Action::Logout => Step::SignOut,
             Action::Issue => Step::Issue,
             Action::Revoke { .. } | Action::Disable { .. } => Step::Revoke,
-            Action::SetPreference(_) => Step::Update,
+            Action::SetPreference(_) | Action::TopUp { .. } => Step::Update,
             Action::NextLedger | Action::PrevLedger | Action::Keys(_) => Step::Page,
             Action::Prices
             | Action::Preference

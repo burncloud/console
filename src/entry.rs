@@ -262,6 +262,7 @@ async fn pending(
         | "/price-reviews/confirm"
         | "/price-reviews/reject"
         | "/play"
+        | "/payments"
         | "/settings/customer-type" => &path[1..],
         _ => return Err(error(404, "not_found")),
     };
@@ -438,6 +439,29 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
         if let Some(page) = state.assets.page(path, state.ops) {
             return Ok(page);
         }
+    }
+    if !state.ops && path == "/stripe/webhook" {
+        check_host(&req, &state.origin)?;
+        if req.method != "POST" || req.uri.query().is_some() {
+            return Err(error(405, "method_not_allowed"));
+        }
+        if !single(&req.headers, "content-type")?.is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+        }) {
+            return Err(error(415, "json_required"));
+        }
+        let bytes = tokio::time::timeout(
+            Duration::from_secs(10),
+            to_bytes(Body::new(body), 256 * 1024),
+        )
+        .await
+        .map_err(|_| error(408, "read_timeout"))?
+        .map_err(|_| error(413, "too_large"))?;
+        return crate::stripe::webhook(state, &req.headers, &bytes)
+            .await
+            .map(|v| data(&v));
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
         if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {

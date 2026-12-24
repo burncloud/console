@@ -74,6 +74,11 @@ pub enum Action {
         /// Eight characters typed by the customer.
         prefix: String,
     },
+    /// Create a Stripe Checkout Session that credits this wallet after payment.
+    TopUp {
+        /// USD amount with at most two decimal places.
+        amount: String,
+    },
 }
 
 /// Single request for same-origin fetch. Do not log the body, headers or response.
@@ -267,6 +272,18 @@ impl Client {
                     "settings/customer-type".to_owned(),
                     Pending::Policy(Some(value)),
                 )
+            }
+            Action::TopUp { amount } => {
+                if amount.is_empty()
+                    || amount.len() > 16
+                    || !amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                {
+                    return Err(Fault::Invalid);
+                }
+                self.view.checkout = None;
+                method = "POST";
+                body = Some(json!({"amount":amount}).to_string());
+                ("payments".to_owned(), Pending::TopUp)
             }
             Action::Disable { key_id, prefix } | Action::Revoke { key_id, prefix } => {
                 let (path, status) = self.key_target(&key_id, &prefix, disable)?;

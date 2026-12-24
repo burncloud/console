@@ -31,6 +31,28 @@ fn ledger(window: UsageWindow) -> Action {
     }
 }
 
+#[test]
+fn top_up_requires_a_checkout_url() {
+    let mut c = connected();
+    let req = c
+        .request(Action::TopUp {
+            amount: "10.50".into(),
+        })
+        .unwrap();
+    assert_eq!(req.method, "POST");
+    assert_eq!(req.path, "/console/v1/payments");
+    c.receive_for(
+        req.id,
+        200,
+        r#"{"checkout_url":"https://checkout.stripe.com/c/pay/cs_test_1","currency":"USD","status":"open"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        c.take_checkout().as_deref(),
+        Some("https://checkout.stripe.com/c/pay/cs_test_1")
+    );
+}
+
 fn revoke(prefix: &str) -> Action {
     Action::Revoke {
         key_id: ID.to_owned(),

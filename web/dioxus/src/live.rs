@@ -126,6 +126,14 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     if ledger {
         session.write().complete = true;
     }
+    if let Some(url) = session.write().api.take_checkout() {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().set_href(&url);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = url;
+    }
     let plaintext = session.write().api.take_plaintext();
     if let Some(key) = plaintext {
         session.write().identity = identity::Identity::default();
@@ -365,6 +373,23 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
       div{class:"stats",
         for (title,total) in values{
            div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
+        }
+      }
+      if overview {
+        form{id:"topup",
+          label{if r.code.starts_with("zh"){"充值 USD"}else{"Top up USD"}
+            input{id:"topup-amount",name:"amount",dir:"ltr",inputmode:"decimal",placeholder:"10.00",disabled:state.waiting}
+          }
+          button{r#type:"button",class:"primary",disabled:state.waiting,
+            onclick:move |_|{
+              let amount = crate::ui::value("topup-amount");
+              if amount.is_empty() {
+                  return;
+              }
+              start(session,r,vec![Action::TopUp{amount}],None);
+            },
+            if r.code.starts_with("zh"){"前往 Stripe 支付"}else{"Pay with Stripe"}
+          }
         }
       }
       if let Some(u)=usage{

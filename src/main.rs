@@ -28,6 +28,7 @@ mod identity_v2;
 mod inference;
 mod ops;
 mod session;
+mod stripe;
 #[cfg(test)]
 mod test_database;
 
@@ -74,6 +75,7 @@ struct State {
     bearer: Arc<str>,
     mutation: Arc<Mutex<()>>,
     readiness: Arc<ops::Readiness>,
+    stripe: Option<stripe::Stripe>,
 }
 
 #[cfg(test)]
@@ -90,6 +92,7 @@ fn test_state(db: PgPool, ops: bool) -> State {
         bearer: "".into(),
         mutation: Arc::default(),
         readiness: Arc::default(),
+        stripe: None,
     }
 }
 
@@ -235,6 +238,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&config.identity)
         .await?;
     let origin = customer_origin(config.customer_origin, listener.local_addr()?.port())?;
+    let stripe = stripe::from_env()?;
     let customer = State {
         identity_v2: config.identity_v2,
         funding: Funding::Approval,
@@ -247,6 +251,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         bearer: config.admin_token.into(),
         mutation: Arc::default(),
         readiness: Arc::default(),
+        stripe: stripe.clone(),
     };
     session::migrate(&customer, &config.ops_password)
         .await
@@ -257,6 +262,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     ops::approval::migrate(&customer.db)
         .await
         .map_err(|_| io::Error::other("approval schema"))?;
+    stripe::migrate(&customer.db)
+        .await
+        .map_err(|_| io::Error::other("stripe schema"))?;
     if config.direct_funding_for_tests && (!config.operators.is_empty() || sqlx::query_scalar::<_,bool>(
         "SELECT EXISTS(SELECT 1 FROM console_accounts WHERE role='admin' AND account<>'ops_admin')
          OR EXISTS(SELECT 1 FROM console_approvals)"
@@ -283,6 +291,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         bearer: customer.bearer.clone(),
         mutation: customer.mutation.clone(),
         readiness: customer.readiness.clone(),
+        stripe: None,
     };
     let ops = Arc::new(ops);
     ops::start_monitor(&ops)
