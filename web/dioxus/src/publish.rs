@@ -214,6 +214,12 @@ fn document(index: usize, p: &str) -> Element {
               div{class:"no-script",
                 p{"{data}"}
                 nav{for (slug,name) in r.navigation(){a{href:r.href(slug),"{name}"}}}
+                if section=="console" && !cfg!(feature="preview"){
+                  nav{
+                    a{href:r.href("login"),"{r.w.login}"}
+                    a{href:r.href("register"),"{r.w.register}"}
+                  }
+                }
                 nav{for l in REGIONS{a{href:l.href(p),lang:l.tag,hreflang:l.tag,"{l.name}"}}}
               }
             }
@@ -241,7 +247,12 @@ fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<(
     let code = r.code;
     let city = r.city;
     let geo = r.position;
-    fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
+    let pending = if route.split('/').any(|part| part == "console") {
+        " data-auth=\"pending\""
+    } else {
+        ""
+    };
+    fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\"{pending}>{markup}</html>\n"))
 }
 fn alias(out: &Path, p: &str, dest: &str) -> io::Result<()> {
     let view = rsx! {
@@ -372,5 +383,15 @@ mod tests {
                 assert!(!html.contains(marker), "{slug} {marker}");
             }
         }
+    }
+
+    #[test]
+    fn console_noscript_keeps_login_and_register_links() {
+        if cfg!(feature = "preview") {
+            return;
+        }
+        let html = dioxus_ssr::render_element(document(1, "console"));
+        assert!(html.contains("href=\"/zh-cn/login/\""));
+        assert!(html.contains("href=\"/zh-cn/register/\""));
     }
 }

@@ -46,22 +46,3 @@ test('legacy links retain page, query and language without external redirects',(
   assert.equal(visit('/?lang=en#/docs/start','en',['zh'])[0],'/docs/');
   assert.equal(visit('/#/../external','en',['en'])[0],'/#/../external');
 });
-test('console pages hide the signed-out prompt until the session check finishes',()=>{
-  const pending=(path,locale)=>{
-    const input=new URL(path,'https://example.org/');
-    const dataset={code:locale};
-    vm.runInNewContext(script,{
-      URL,navigator:{languages:['en']},Intl:{DateTimeFormat:()=>({resolvedOptions:()=>({timeZone:'UTC'})})},
-      location:{href:input.href,origin:input.origin,pathname:input.pathname,replace(){}},
-      localStorage:{getItem:()=>'',setItem(){}},
-      document:{referrer:'',documentElement:{dataset},querySelector:()=>({})},window:{addEventListener(){}}
-    });
-    return dataset.auth
-  };
-  assert.equal(pending('/console/','en'),'pending');
-  assert.equal(pending('/zh-cn/console/','zh-cn'),'pending');
-  assert.equal(pending('/zh-cn/console/keys/','zh-cn'),'pending');
-  assert.equal(pending('/zh-cn/login/','zh-cn'),undefined);
-  assert.equal(pending('/zh-cn/register/','zh-cn'),undefined);
-  assert.equal(pending('/zh-cn/','zh-cn'),undefined);
-});

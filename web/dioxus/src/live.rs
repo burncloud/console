@@ -161,7 +161,7 @@ async fn signed_in() -> bool {
 fn enter_console(r: Region) {
     mark_auth("in");
     if crate::market::query("model").is_some() {
-        bridge("replace", &resume(r, "console/play"));
+        crate::ui::replace_path(&resume(r, "console/play"));
     } else {
         replace(r, "console");
     }
@@ -669,11 +669,9 @@ mod tests {
         let css = include_str!("layout.rs");
         assert!(css.contains(":root[data-auth=pending]"));
         assert!(css.contains(".signed-out .actions"));
-        let boot = include_str!("../world/preferences.js");
-        assert!(boot.contains("dataset.auth='pending'"));
-        let start = include_str!("../world/start.js");
-        assert!(start.contains("case 'replace'"));
-        assert!(start.contains("location.replace(value)"));
+        let publish = include_str!("publish.rs");
+        assert!(publish.contains("data-auth=\\\"pending\\\""));
+        assert!(publish.contains("r.href(\"login\")"));
     }
     #[test]
     fn login_and_register_resume_an_existing_customer_session() {

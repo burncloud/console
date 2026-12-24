@@ -45,7 +45,6 @@ function resolveRegion(){
  if(dest.href!==location.href)location.replace(dest.href);
 }
 resolveRegion();
-if(/(^|\/)console(\/|$)/.test(location.pathname))rootEl.dataset.auth='pending';
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#/'))resolveRegion()});
 const appearance={
   locale,
