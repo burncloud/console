@@ -38,7 +38,7 @@ cargo run --locked --bin burncloud-console-build -- --preview .
 
 ### API 地址
 
-- 线上默认地址为 `https://www.burncloud.com/v1`。自部署时将 Rust 服务的 `customer_origin` 设为客户访问的 HTTPS 源，例如 `https://gateway.example.org:9443`。重启服务后，文档首屏、规范网址和站点地图使用该地址，无需重建前端。
+- 线上默认地址为 `https://www.burncloud.com/v1`。自部署时将 Rust 服务的 `customer_origin` 设为默认 HTTPS 源，例如 `https://gateway.example.org:9443`。客户可用任意指向该服务的域名访问；规范网址、站点地图和文档中的绝对地址跟随当前请求 Host，无需为每个域名重建前端。
 - 本地预览和无网页来源的本地客户端默认使用 `http://localhost/v1`。用浏览器打开本机服务时保留实际协议、回环地址和端口，例如 `https://127.0.0.1:18443/v1`。
 - 页面只从浏览器当前来源生成示例，不接受链接参数指定 API 主机或策略。账户与密钥操作仍请求同源的 `/console/v1/`。单独发布静态文件不会自动提供推理接口。
 

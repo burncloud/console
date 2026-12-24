@@ -6,7 +6,7 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 type Files = BTreeMap<String, (&'static str, Bytes)>;
 
 #[derive(Default, Clone)]
-pub(super) struct Site(Files);
+pub(super) struct Site(Files, String);
 
 fn kind(name: &str) -> Option<&'static str> {
     if name.split('/').any(|part| {
@@ -158,10 +158,10 @@ impl Site {
                 return Err(invalid());
             }
         }
-        Ok(Self(files))
+        Ok(Self(files, origin.to_owned()))
     }
 
-    pub(super) fn get(&self, path: &str, ops: bool) -> Option<Response> {
+    pub(super) fn get(&self, path: &str, ops: bool, origin: &str) -> Option<Response> {
         if !path.starts_with('/')
             || path.contains("//")
             || path.len() > 256
@@ -190,7 +190,8 @@ impl Site {
             }
             entry
         };
-        let mut res = Response::new(bytes.clone().into());
+        let body = localize(bytes, mime, &self.1, origin, ops)?;
+        let mut res = Response::new(body.into());
         res.headers_mut()
             .insert("content-type", HeaderValue::from_static(mime));
         if mime.starts_with("text/html") {
@@ -201,6 +202,23 @@ impl Site {
         }
         Some(res)
     }
+}
+
+fn localize(bytes: &Bytes, mime: &str, stored: &str, origin: &str, ops: bool) -> Option<Bytes> {
+    if ops
+        || stored.is_empty()
+        || origin.is_empty()
+        || origin == stored
+        || !(mime.starts_with("text/html")
+            || mime.starts_with("text/plain")
+            || mime.starts_with("application/xml"))
+    {
+        return Some(bytes.clone());
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    Some(Bytes::from(
+        text.replace(&format!("{stored}/"), &format!("{origin}/")),
+    ))
 }
 
 #[cfg(test)]
@@ -260,12 +278,12 @@ mod tests {
             "/ops.html".into(),
             ("text/html; charset=utf-8", Bytes::new()),
         );
-        assert!(site.get("/ops/", true).is_some());
-        assert!(site.get("/ops.html", false).is_none());
-        assert!(site.get("/ops.html", true).is_none());
-        assert!(site.get("/", true).is_none());
+        assert!(site.get("/ops/", true, "").is_some());
+        assert!(site.get("/ops.html", false, "").is_none());
+        assert!(site.get("/ops.html", true, "").is_none());
+        assert!(site.get("/", true, "").is_none());
         for p in ["/", "/zh-cn/console/play", "/zh-cn/console/play/"] {
-            let reply = site.get(p, false).unwrap();
+            let reply = site.get(p, false, "").unwrap();
             assert_eq!(reply.headers()["referrer-policy"], "same-origin");
         }
         for p in [
@@ -275,7 +293,27 @@ mod tests {
             "/../",
             "/pkg/other.js",
         ] {
-            assert!(site.get(p, false).is_none());
+            assert!(site.get(p, false, "").is_none());
         }
+    }
+
+    #[test]
+    fn rewrite_public_urls_to_the_request_origin() {
+        let page =
+            Bytes::from_static(b"<link rel=\"canonical\" href=\"https://www.burncloud.com/\">");
+        let mime = "text/html; charset=utf-8";
+        let stored = "https://www.burncloud.com";
+        assert_eq!(
+            localize(&page, mime, stored, "https://burncloud.com", false).unwrap(),
+            Bytes::from_static(b"<link rel=\"canonical\" href=\"https://burncloud.com/\">")
+        );
+        assert_eq!(
+            localize(&page, mime, stored, "https://www.burncloud.com", false).unwrap(),
+            page
+        );
+        let mut site = Site(Files::new(), stored.into());
+        site.0.insert("/index.html".into(), (mime, page.clone()));
+        assert!(site.get("/", false, "https://burncloud.com").is_some());
+        assert!(site.get("/", false, "https://www.burncloud.com").is_some());
     }
 }

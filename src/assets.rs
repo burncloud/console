@@ -69,8 +69,8 @@ impl Assets {
         Ok(Self(files, None))
     }
 
-    pub(crate) fn page(&self, path: &str, ops: bool) -> Option<Response> {
-        self.1.as_ref()?.get(path, ops)
+    pub(crate) fn page(&self, path: &str, ops: bool, origin: &str) -> Option<Response> {
+        self.1.as_ref()?.get(path, ops, origin)
     }
     pub(crate) fn get(&self, path: &str, ops: bool) -> Option<Response> {
         let prefix = if ops { "/ops/" } else { "/console/" };

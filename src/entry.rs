@@ -2,7 +2,7 @@
 use crate::{customer, identity_v2, ops, session, Actor, ApiError, State};
 use axum::{
     body::{to_bytes, Body},
-    http::{request::Parts, HeaderMap, HeaderValue, Request, StatusCode},
+    http::{request::Parts, uri::Authority, HeaderMap, HeaderValue, Request, StatusCode},
     response::Response,
 };
 use hyper::body::Incoming;
@@ -90,16 +90,31 @@ fn me(user: &Actor, csrf: &str) -> Response {
     data(&json!({"account":user.account,"role":user.role,"username":user.username,"csrf":csrf}))
 }
 
-fn check_host(request: &Parts, origin: &str) -> Result<(), ApiError> {
+fn bound(state: &State) -> Option<&str> {
+    state.ops.then_some(state.origin.as_str())
+}
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 259
+        && !host.contains('@')
+        && host
+            .parse::<Authority>()
+            .is_ok_and(|authority| authority.as_str() == host)
+}
+fn check_host(request: &Parts, bound: Option<&str>) -> Result<String, ApiError> {
     let headers = &request.headers;
     let host = single(headers, "host")?.ok_or_else(|| error(400, "invalid_host"))?;
-    if Some(host) != origin.strip_prefix("https://") || request.uri.authority().is_some() {
+    if !valid_host(host) || request.uri.authority().is_some() {
         return Err(error(421, "invalid_host"));
     }
-    Ok(())
+    let origin = format!("https://{host}");
+    if bound.is_some_and(|expected| expected != origin) {
+        return Err(error(421, "invalid_host"));
+    }
+    Ok(origin)
 }
-fn check<'a>(request: &'a Parts, origin: &str) -> Result<Option<&'a str>, ApiError> {
-    check_host(request, origin)?;
+fn check<'a>(request: &'a Parts, bound: Option<&str>) -> Result<Option<&'a str>, ApiError> {
+    let origin = check_host(request, bound)?;
     let headers = &request.headers;
     let site = single(headers, "sec-fetch-site")?;
     let from = single(headers, "origin")?;
@@ -400,52 +415,55 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
     result
 }
 
+async fn inference(state: &State, req: &Parts, path: &str, body: Incoming) -> Reply {
+    let origin = check_host(req, None)?;
+    let endpoint = crate::inference::Endpoint::route(&req.method, path)
+        .ok_or_else(|| error(404, "not_found"))?;
+    if req.uri.query().is_some()
+        || single(&req.headers, "origin")?.is_some_and(|v| v != origin)
+        || !matches!(
+            single(&req.headers, "sec-fetch-site")?,
+            None | Some("same-origin" | "none")
+        )
+    {
+        return Err(error(403, "invalid_origin"));
+    }
+    if req.method == "POST"
+        && !single(&req.headers, "content-type")?.is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+        })
+    {
+        return Err(error(415, "json_required"));
+    }
+    let authorization = single(&req.headers, "authorization")?;
+    let bytes = tokio::time::timeout(Duration::from_secs(10), to_bytes(Body::new(body), 2 << 20))
+        .await
+        .map_err(|_| error(408, "read_timeout"))?
+        .map_err(|_| error(413, "too_large"))?;
+    crate::inference::api(state, endpoint, authorization, bytes).await
+}
+
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let (req, body) = request.into_parts();
     let path = req.uri.path();
     if !state.ops && path.starts_with("/v1/") {
-        check_host(&req, &state.origin)?;
-        let endpoint = crate::inference::Endpoint::route(&req.method, path)
-            .ok_or_else(|| error(404, "not_found"))?;
-        if req.uri.query().is_some()
-            || single(&req.headers, "origin")?.is_some_and(|v| v != state.origin)
-            || !matches!(
-                single(&req.headers, "sec-fetch-site")?,
-                None | Some("same-origin" | "none")
-            )
-        {
-            return Err(error(403, "invalid_origin"));
-        }
-        if req.method == "POST"
-            && !single(&req.headers, "content-type")?.is_some_and(|v| {
-                v.split(';')
-                    .next()
-                    .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
-            })
-        {
-            return Err(error(415, "json_required"));
-        }
-        let authorization = single(&req.headers, "authorization")?;
-        let bytes =
-            tokio::time::timeout(Duration::from_secs(10), to_bytes(Body::new(body), 2 << 20))
-                .await
-                .map_err(|_| error(408, "read_timeout"))?
-                .map_err(|_| error(413, "too_large"))?;
-        return crate::inference::api(state, endpoint, authorization, bytes).await;
+        return inference(state, &req, path, body).await;
     }
     if req.method == "GET" {
-        check_host(&req, &state.origin)?;
-        if let Some(page) = state.assets.page(path, state.ops) {
+        let origin = check_host(&req, bound(state))?;
+        if let Some(page) = state.assets.page(path, state.ops, &origin) {
             return Ok(page);
         }
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
-        if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {
+        if state.readiness.ready() && state.assets.page("/console/play/", false, "").is_some() {
             return Ok(data(&json!({"ready":true})));
         }
         return Err(error(503, "not_ready"));
     }
-    let csrf = check(&req, &state.origin)?;
+    let csrf = check(&req, bound(state))?;
     if !state.ops
         && req.method == "GET"
         && path == "/console/v1/features"
@@ -511,10 +529,10 @@ pub(crate) async fn handle(state: &State, request: Request<Incoming>) -> Respons
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn login() -> Parts {
+    fn login_on(host: &'static str) -> Parts {
         Request::post("/console/v1/session")
-            .header("host", "127.0.0.1:4567")
-            .header("origin", "https://127.0.0.1:4567")
+            .header("host", host)
+            .header("origin", format!("https://{host}"))
             .header("content-type", "application/json")
             .header("x-console-csrf", "login")
             .body(())
@@ -522,23 +540,46 @@ mod tests {
             .into_parts()
             .0
     }
+    fn login() -> Parts {
+        login_on("127.0.0.1:4567")
+    }
     #[test]
     fn require_unambiguous_origin_and_csrf() {
-        let origin = "https://127.0.0.1:4567";
-        assert_eq!(check(&login(), origin), Ok(Some("login")));
+        assert_eq!(check(&login(), None), Ok(Some("login")));
         for key in ["host", "origin", "content-type", "x-console-csrf"] {
             let mut req = login();
             req.headers.remove(key);
-            assert!(check(&req, origin).is_err());
+            assert!(check(&req, None).is_err());
             let mut req = login();
             req.headers.append(key, HeaderValue::from_static("other"));
-            assert!(check(&req, origin).is_err());
+            assert!(check(&req, None).is_err());
         }
-        assert!(check(&login(), "https://localhost:4567").is_err());
+        assert!(check(&login(), Some("https://localhost:4567")).is_err());
         let mut req = login();
         req.headers
             .insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
-        assert!(check(&req, origin).is_err());
+        assert!(check(&req, None).is_err());
+    }
+    #[test]
+    fn any_customer_host_allows_same_origin_and_rejects_cross_site() {
+        for host in ["www.burncloud.com", "burncloud.com", "gateway.example:8443"] {
+            let req = login_on(host);
+            assert_eq!(check_host(&req, None), Ok(format!("https://{host}")));
+            assert_eq!(check(&req, None), Ok(Some("login")));
+        }
+        let mut req = login_on("burncloud.com");
+        req.headers
+            .insert("origin", HeaderValue::from_static("https://evil.example"));
+        assert_eq!(check(&req, None).unwrap_err().kind, "invalid_origin");
+        let mut req = login_on("www.burncloud.com");
+        req.headers
+            .insert("origin", HeaderValue::from_static("https://burncloud.com"));
+        assert_eq!(check(&req, None).unwrap_err().kind, "invalid_origin");
+        assert!(check_host(
+            &login_on("www.burncloud.com"),
+            Some("https://localhost:4567")
+        )
+        .is_err());
     }
     #[test]
     fn reject_ambiguous_cookie() {
