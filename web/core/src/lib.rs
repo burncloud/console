@@ -329,25 +329,26 @@ impl Client {
                     .ok_or(Fault::Invalid)?;
                 key.status = reply.status;
             }
-            Pending::TopUp => {
-                #[derive(Deserialize)]
-                struct Checkout {
-                    checkout_url: String,
-                    currency: String,
-                    status: String,
-                }
-                let reply: Checkout = decode(body)?;
-                if reply.currency != "USD"
-                    || reply.status != "open"
-                    || !reply
-                        .checkout_url
-                        .starts_with("https://checkout.stripe.com/")
-                {
-                    return Err(Fault::Protocol);
-                }
-                self.view.checkout = Some(reply.checkout_url);
-            }
+            Pending::TopUp => self.accept_checkout(body)?,
         }
+        Ok(())
+    }
+    fn accept_checkout(&mut self, body: &str) -> Result<(), Fault> {
+        #[derive(Deserialize)]
+        struct Checkout {
+            #[serde(rename = "checkout_url")]
+            url: String,
+            currency: String,
+            status: String,
+        }
+        let reply: Checkout = decode(body)?;
+        if reply.currency != "USD"
+            || reply.status != "open"
+            || !reply.url.starts_with("https://checkout.stripe.com/")
+        {
+            return Err(Fault::Protocol);
+        }
+        self.view.checkout = Some(reply.url);
         Ok(())
     }
 }

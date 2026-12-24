@@ -401,6 +401,57 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
     result
 }
 
+async fn public_customer_get(
+    state: &State,
+    req: &Parts,
+    path: &str,
+) -> Result<Option<Response>, ApiError> {
+    if state.ops || req.method != "GET" || req.uri.query().is_some() {
+        return Ok(None);
+    }
+    if path == "/console/v1/features" {
+        let signed = match cookie(&req.headers, cookie_name(false))? {
+            Some(token) => match session::verify(state, token, None, false).await {
+                Ok(_) => true,
+                Err(err) if err.status == 401 => false,
+                Err(err) => return Err(err),
+            },
+            None => false,
+        };
+        return Ok(Some(data(
+            &json!({"identity_v2":state.identity_v2,"signed":signed}),
+        )));
+    }
+    if path == "/console/v1/catalog" {
+        return Ok(Some(data(&customer::public_catalog(&state.db).await?)));
+    }
+    Ok(None)
+}
+
+async fn stripe_webhook(state: &State, req: &Parts, body: Incoming) -> Reply {
+    check_host(req, &state.origin)?;
+    if req.method != "POST" || req.uri.query().is_some() {
+        return Err(error(405, "method_not_allowed"));
+    }
+    if !single(&req.headers, "content-type")?.is_some_and(|v| {
+        v.split(';')
+            .next()
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+    }) {
+        return Err(error(415, "json_required"));
+    }
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(10),
+        to_bytes(Body::new(body), 256 * 1024),
+    )
+    .await
+    .map_err(|_| error(408, "read_timeout"))?
+    .map_err(|_| error(413, "too_large"))?;
+    crate::stripe::webhook(state, &req.headers, &bytes)
+        .await
+        .map(|v| data(&v))
+}
+
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let (req, body) = request.into_parts();
     let path = req.uri.path();
@@ -441,27 +492,7 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
         }
     }
     if !state.ops && path == "/stripe/webhook" {
-        check_host(&req, &state.origin)?;
-        if req.method != "POST" || req.uri.query().is_some() {
-            return Err(error(405, "method_not_allowed"));
-        }
-        if !single(&req.headers, "content-type")?.is_some_and(|v| {
-            v.split(';')
-                .next()
-                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
-        }) {
-            return Err(error(415, "json_required"));
-        }
-        let bytes = tokio::time::timeout(
-            Duration::from_secs(10),
-            to_bytes(Body::new(body), 256 * 1024),
-        )
-        .await
-        .map_err(|_| error(408, "read_timeout"))?
-        .map_err(|_| error(413, "too_large"))?;
-        return crate::stripe::webhook(state, &req.headers, &bytes)
-            .await
-            .map(|v| data(&v));
+        return stripe_webhook(state, &req, body).await;
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
         if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {
@@ -470,31 +501,8 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
         return Err(error(503, "not_ready"));
     }
     let csrf = check(&req, &state.origin)?;
-    if !state.ops
-        && req.method == "GET"
-        && path == "/console/v1/features"
-        && req.uri.query().is_none()
-    {
-        let signed = if let Some(token) = cookie(&req.headers, cookie_name(false))? {
-            match session::verify(state, token, None, false).await {
-                Ok(_) => true,
-                Err(err) if err.status == 401 => false,
-                Err(err) => return Err(err),
-            }
-        } else {
-            false
-        };
-        return Ok(data(
-            &json!({"identity_v2":state.identity_v2,"signed":signed}),
-        ));
-    }
-
-    if !state.ops
-        && req.method == "GET"
-        && path == "/console/v1/catalog"
-        && req.uri.query().is_none()
-    {
-        return Ok(data(&customer::public_catalog(&state.db).await?));
+    if let Some(reply) = public_customer_get(state, &req, path).await? {
+        return Ok(reply);
     }
     if req.method == "GET" && req.uri.query().is_none() {
         if let Some(asset) = state.assets.get(path, state.ops) {

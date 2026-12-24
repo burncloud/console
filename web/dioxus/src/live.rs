@@ -128,9 +128,7 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     }
     if let Some(url) = session.write().api.take_checkout() {
         #[cfg(target_arch = "wasm32")]
-        if let Some(window) = web_sys::window() {
-            let _ = window.location().set_href(&url);
-        }
+        if let Some(window) = web_sys::window() { let _ = window.location().set_href(&url); }
         #[cfg(not(target_arch = "wasm32"))]
         let _ = url;
     }
@@ -381,13 +379,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
             input{id:"topup-amount",name:"amount",dir:"ltr",inputmode:"decimal",placeholder:"10.00",disabled:state.waiting}
           }
           button{r#type:"button",class:"primary",disabled:state.waiting,
-            onclick:move |_|{
-              let amount = crate::ui::value("topup-amount");
-              if amount.is_empty() {
-                  return;
-              }
-              start(session,r,vec![Action::TopUp{amount}],None);
-            },
+            onclick:move |_|{ let amount = crate::ui::value("topup-amount"); if !amount.is_empty() { start(session,r,vec![Action::TopUp{amount}],None); } },
             if r.code.starts_with("zh"){"前往 Stripe 支付"}else{"Pay with Stripe"}
           }
         }

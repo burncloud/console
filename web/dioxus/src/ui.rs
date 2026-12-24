@@ -373,12 +373,8 @@ pub fn credentials() -> Option<(String, String)> {
 #[cfg(target_arch = "wasm32")]
 pub fn value(id: &str) -> String {
     use wasm_bindgen::JsCast;
-    web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|doc| doc.get_element_by_id(id))
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-        .map(|input| input.value())
-        .unwrap_or_default()
+    web_sys::window().and_then(|w| w.document()).and_then(|doc| doc.get_element_by_id(id))
+        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()).map(|input| input.value()).unwrap_or_default()
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub fn value(_id: &str) -> String {

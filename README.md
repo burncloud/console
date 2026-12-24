@@ -40,16 +40,7 @@ cargo run --locked --bin burncloud-console-build -- .
 }
 ```
 
-客户自助充值走 Stripe Checkout。密钥只从环境变量读取，不要写入配置文件、日志或仓库。未同时设置下列两项时，`POST /console/v1/payments` 返回 `stripe_unconfigured`，运营双人审批入账不受影响。
-
-| 变量 | 用途 |
-|---|---|
-| `STRIPE_SECRET_KEY` | Stripe 密钥，`sk_live_…` 或 `sk_test_…` |
-| `STRIPE_WEBHOOK_SECRET` | Webhook 签名密钥，`whsec_…` |
-
-已登录客户提交 `{"amount":"10.50"}`（USD，最少 0.50，最多两位小数）到 `POST /console/v1/payments`，服务端创建 Checkout Session 并返回 `checkout_url`。支付完成后 Stripe 向客户站点 `POST /stripe/webhook` 投递事件。Console 校验 `Stripe-Signature`，按本地支付单核对账户、币种和金额，再以 `credit_id=stripe-<session id>` 调用 Router `POST /admin/v1/credits`。同一 Checkout Session 或同一事件重复投递不会二次入账。查询 `GET /console/v1/payments?id=<payment_id>` 可看该笔状态。
-
-上线前在 Stripe 仪表板把 webhook 指到 `https://<customer-origin>/stripe/webhook`，订阅 `checkout.session.completed` 与 `checkout.session.async_payment_succeeded`，并把上述两个密钥配进 Console 进程环境。本仓库不改 Stripe 账户设置，也不部署。
+客户自助充值走 Stripe Checkout。`STRIPE_SECRET_KEY` 与 `STRIPE_WEBHOOK_SECRET` 只从环境变量读取；未同时设置时 `POST /console/v1/payments` 返回 `stripe_unconfigured`。已登录客户提交 USD 金额后得到 `checkout_url`。Stripe 向 `POST /stripe/webhook` 投递事件，Console 校验签名并以 `credit_id=stripe-<session id>` 调用 Router 入账，重复事件不会二次入账。上线前把 webhook 指到客户站点该路径，并订阅 `checkout.session.completed` 与 `checkout.session.async_payment_succeeded`。
 
 ### 入口与验收
 

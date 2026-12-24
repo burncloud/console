@@ -190,6 +190,23 @@ impl Client {
             ("keys/revoke", "revoked")
         })
     }
+    fn top_up(
+        &mut self,
+        amount: &str,
+        method: &mut &'static str,
+        body: &mut Option<String>,
+    ) -> Result<(String, Pending), Fault> {
+        if amount.is_empty()
+            || amount.len() > 16
+            || !amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return Err(Fault::Invalid);
+        }
+        self.view.checkout = None;
+        *method = "POST";
+        *body = Some(json!({"amount":amount}).to_string());
+        Ok(("payments".to_owned(), Pending::TopUp))
+    }
     /// Start one request. Logout drops the private view before network I/O.
     ///
     /// # Errors
@@ -273,18 +290,7 @@ impl Client {
                     Pending::Policy(Some(value)),
                 )
             }
-            Action::TopUp { amount } => {
-                if amount.is_empty()
-                    || amount.len() > 16
-                    || !amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-                {
-                    return Err(Fault::Invalid);
-                }
-                self.view.checkout = None;
-                method = "POST";
-                body = Some(json!({"amount":amount}).to_string());
-                ("payments".to_owned(), Pending::TopUp)
-            }
+            Action::TopUp { amount } => self.top_up(&amount, &mut method, &mut body)?,
             Action::Disable { key_id, prefix } | Action::Revoke { key_id, prefix } => {
                 let (path, status) = self.key_target(&key_id, &prefix, disable)?;
                 method = "POST";
