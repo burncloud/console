@@ -232,6 +232,20 @@ fn copy(mut st: Signal<State>, label: &'static str, content: String) {
 pub fn go(r: Region, slug: &str) {
     bridge("go", &r.href(slug));
 }
+pub fn replace_path(path: &str) {
+    if !(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\')) {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().replace(path);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    bridge("go", path);
+}
+pub fn replace(r: Region, slug: &str) {
+    replace_path(&r.href(slug));
+}
 pub fn execute(st: &mut State, r: Region) {
     let cmd = st.command.clone();
     let mut args = cmd.split_whitespace();

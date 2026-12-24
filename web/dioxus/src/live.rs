@@ -4,7 +4,7 @@ pub(crate) mod identity;
 mod labels;
 mod usage;
 use crate::catalog::{dollars, Region, State, REGIONS};
-use crate::ui::{active, bridge, go, heading, icon, now};
+use crate::ui::{active, bridge, go, heading, icon, now, replace};
 use burncloud_console_web::{
     client::{Action, Client, Entry, Fault, Preference, Request},
     time::{UnixMillis, UsageWindow, UtcOffset},
@@ -19,6 +19,7 @@ struct Session {
     identity: identity::Identity,
     chat: chat::Chat,
     waiting: bool,
+    ready: bool,
     error: Option<Fault>,
     pending: Option<Change>,
     prefix: String,
@@ -134,6 +135,38 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     Ok(())
 }
 
+fn mark_auth(state: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(root) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+    {
+        let _ = root.set_attribute("data-auth", state);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = state;
+}
+
+async fn signed_in() -> bool {
+    let mut api = Client::default();
+    let Ok(request) = api.request(Action::Session) else {
+        return false;
+    };
+    let Some((status, body)) = send(request).await else {
+        return false;
+    };
+    api.receive(status, &body).is_ok() && api.username().is_some()
+}
+
+fn enter_console(r: Region) {
+    mark_auth("in");
+    if crate::market::query("model").is_some() {
+        crate::ui::replace_path(&resume(r, "console/play"));
+    } else {
+        replace(r, "console");
+    }
+}
+
 fn start(
     mut session: Signal<Session>,
     r: Region,
@@ -155,20 +188,37 @@ fn start(
     spawn(async move {
         for action in actions {
             if let Err(fault) = transact(session, action).await {
+                if next == Some("console") && signed_in().await {
+                    enter_console(r);
+                    return;
+                }
                 let mut data = session.write();
                 data.waiting = false;
+                data.ready = true;
                 data.error = Some(fault);
+                mark_auth(if data.api.username().is_some() {
+                    "in"
+                } else {
+                    "out"
+                });
                 return;
             }
         }
         if let Some(dest) = next {
-            if dest == "console" && crate::market::query("model").is_some() {
-                bridge("go", &resume(r, "console/play"));
+            if dest == "console" {
+                enter_console(r);
             } else {
                 go(r, dest);
             }
         }
-        session.write().waiting = false;
+        let mut data = session.write();
+        data.waiting = false;
+        data.ready = true;
+        if data.api.username().is_some() {
+            mark_auth("in");
+        } else if next.is_none() {
+            mark_auth("out");
+        }
     });
 }
 
@@ -208,11 +258,26 @@ fn load(mut session: Signal<Session>, r: Region, slug: &str) {
 pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     let r = REGIONS[locale];
     let label = r.w;
-    let session = use_signal(Session::default);
+    let mut session = use_signal(|| {
+        let mut data = Session::default();
+        if cfg!(target_arch = "wasm32") && matches!(route.as_str(), "login" | "register") {
+            data.waiting = true;
+        }
+        data
+    });
     let path = route.clone();
     use_effect(move || {
         if path.starts_with("console") {
+            mark_auth("pending");
             load(session, r, &path);
+        } else if matches!(path.as_str(), "login" | "register") {
+            spawn(async move {
+                if signed_in().await {
+                    enter_console(r);
+                    return;
+                }
+                session.write().waiting = false;
+            });
         }
     });
     let mut site = st;
@@ -234,6 +299,13 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
             prompt,
             state.error.is_some(),
         );
+    }
+    if cfg!(target_arch = "wasm32") && !state.ready {
+        return rsx! {section{class:"page signed-out pending",
+          {icon("profile","new-only")}
+          {heading(label.console,"CONTROL ROOM")}
+          p{role:"status","…"}
+        }};
     }
     let Some(user) = state.api.username() else {
         return rsx! {section{class:"page signed-out",
@@ -577,6 +649,71 @@ mod tests {
     fn display_negative_balance_without_rounding() {
         assert_eq!(signed(-1), "−$0.000000001");
         assert_eq!(signed(i64::MIN), "−$9223372036.854775808");
+    }
+    #[test]
+    fn signed_out_console_keeps_login_links_for_visitors_without_script() {
+        #[component]
+        fn ConsolePage(locale: usize) -> Element {
+            let st = use_signal(State::default);
+            rsx! { Live { locale, route: "console".to_string(), st } }
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        let html = dioxus_ssr::render_element(rsx! { ConsolePage { locale: zh } });
+        assert!(html.contains("page signed-out"));
+        assert!(!html.contains("signed-out pending"));
+        assert!(html.contains("href=\"/zh-cn/login/\""));
+        assert!(html.contains("href=\"/zh-cn/register/\""));
+        let css = include_str!("layout.rs");
+        assert!(css.contains(":root[data-auth=pending]"));
+        assert!(css.contains(".signed-out .actions"));
+        let publish = include_str!("publish.rs");
+        assert!(publish.contains("data-auth=\\\"pending\\\""));
+        assert!(publish.contains("r.href(\"login\")"));
+    }
+    #[test]
+    fn login_and_register_resume_an_existing_customer_session() {
+        let source = include_str!("live.rs");
+        assert!(source.contains("if signed_in().await"));
+        assert!(source.contains("enter_console(r)"));
+        assert!(source.contains("Action::Session"));
+        let mut client = Client::default();
+        let request = client.request(Action::Session).unwrap();
+        assert_eq!(request.path, "/console/v1/session");
+        assert!(request.csrf.is_none());
+        let body = serde_json::json!({
+            "role":"customer",
+            "username":"abc",
+            "account":"u_12345678abcdef0012345678abcdef00",
+            "csrf":"X".repeat(43)
+        })
+        .to_string();
+        client.receive(200, &body).unwrap();
+        assert_eq!(client.username(), Some("abc"));
+        let mut denied = Client::default();
+        denied.request(Action::Session).unwrap();
+        assert_eq!(
+            denied.receive(401, r#"{"error":"unauthorized"}"#),
+            Err(Fault::Unauthorized)
+        );
+        assert!(denied.username().is_none());
+        let mut login = Client::default();
+        login
+            .request(Action::Login {
+                username: "abc".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        login.receive(200, &body).unwrap();
+        assert!(matches!(
+            login.request(Action::Login {
+                username: "abc".into(),
+                password: "hello-world".into(),
+            }),
+            Err(Fault::Invalid)
+        ));
     }
     #[test]
     fn register_conflict_tells_the_user_the_username_is_taken() {

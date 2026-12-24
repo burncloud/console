@@ -151,6 +151,9 @@ select option{color:var(--text);background-color:var(--glass)}
   .page .banner .customer-name{display:inline-flex;align-items:center;gap:.62em;color:var(--text)}
   .page .banner .customer-name .bc-icon{color:var(--hi);width:1.3em;height:1.3em}
   .page .dash summary bdi,.page .facts,.page .banner{font-variant-numeric:tabular-nums}
+}
+:root[data-auth=pending] :is(#top .login,#top .reg,.signed-out .actions,.signed-out .refresh-view){display:none}
+:root[data-edition=modern]{
   .page .dash .tabs:not(.ranges) button{min-height:44px}
   .page .dash .ranges button{min-height:40px}
   .auth .auth-panel #auth,.auth .auth-panel .tabs{font-size:1rem}
