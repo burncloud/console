@@ -85,6 +85,11 @@ pub(super) fn publish(
                 return Err(io::Error::other(format!("missing {item}")));
             }
         }
+        let wasm = pkg.join("burn_bg.wasm");
+        let bytes = fs::read(&wasm)?;
+        let stripped = crate::strip::strip_debug(&bytes)
+            .ok_or_else(|| io::Error::other("invalid WASM module"))?;
+        fs::write(wasm, stripped)?;
         if !preview {
             fs::write(staging.join("burncloud.live"), b"live-v1\n")?;
         }

@@ -12,6 +12,16 @@ version = "2.0.0"
 criteria = "safe-to-deploy"
 notes = "PR #8 via ratzilla. Mozilla covers the delta to 2.0.1. Review the base version."
 
+[[exemptions.alloc-no-stdlib]]
+version = "2.0.4"
+criteria = "safe-to-deploy"
+notes = "Static file brotli compression. No complete Mozilla audit. Review this version."
+
+[[exemptions.alloc-stdlib]]
+version = "0.2.4"
+criteria = "safe-to-deploy"
+notes = "Static file brotli compression. No complete Mozilla audit. Review this version."
+
 [[exemptions.allocator-api2]]
 version = "0.2.22"
 criteria = "safe-to-deploy"
@@ -77,6 +87,16 @@ version = "0.12.1"
 criteria = "safe-to-deploy"
 notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
 
+[[exemptions.brotli]]
+version = "8.0.2"
+criteria = "safe-to-deploy"
+notes = "Static file brotli compression. No complete Mozilla audit. Review this version."
+
+[[exemptions.brotli-decompressor]]
+version = "5.0.3"
+criteria = "safe-to-deploy"
+notes = "Static file brotli compression. No complete Mozilla audit. Review this version."
+
 [[exemptions.bumpalo]]
 version = "3.20.4"
 criteria = "safe-to-deploy"
@@ -141,6 +161,11 @@ notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
 version = "2.5.0"
 criteria = "safe-to-deploy"
 notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
+
+[[exemptions.crc32fast]]
+version = "1.5.6"
+criteria = "safe-to-deploy"
+notes = "Static file gzip compression. No complete Mozilla audit. Review this version."
 
 [[exemptions.critical-section]]
 version = "1.2.0"
@@ -231,6 +256,11 @@ notes = "PR #8 via sqlx. No complete Mozilla audit. Review this version."
 version = "0.1.17"
 criteria = "safe-to-deploy"
 notes = "PR #8 via ring. No complete Mozilla audit. Review this version."
+
+[[exemptions.flate2]]
+version = "1.1.11"
+criteria = "safe-to-deploy"
+notes = "Static file gzip compression. No complete Mozilla audit. Review this version."
 
 [[exemptions.foldhash]]
 version = "0.1.5"
@@ -512,6 +542,11 @@ version = "0.8.9"
 criteria = "safe-to-deploy"
 notes = "PR #8 via ratzilla. No complete Mozilla audit. Review this version."
 
+[[exemptions.miniz_oxide]]
+version = "0.9.1"
+criteria = "safe-to-deploy"
+notes = "Static file gzip compression. No complete Mozilla audit. Review this version."
+
 [[exemptions.mio]]
 version = "1.2.5"
 criteria = "safe-to-deploy"
@@ -696,6 +731,11 @@ notes = "PR #8 via ring. Mozilla covers the delta to 2.0.1. Review the base vers
 version = "1.4.8"
 criteria = "safe-to-deploy"
 notes = "PR #8 via tokio. No complete Mozilla audit. Review this version."
+
+[[exemptions.simd-adler32]]
+version = "0.3.10"
+criteria = "safe-to-deploy"
+notes = "Static file gzip compression. No complete Mozilla audit. Review this version."
 
 [[exemptions.slab]]
 version = "0.4.12"
