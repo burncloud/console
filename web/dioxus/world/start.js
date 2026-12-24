@@ -40,6 +40,7 @@ window.burnBridge=(action,value)=>{
    case 'redraw':redraw(value);break;
    case 'scan':scan(1100);break;
    case 'go':if(/^\/(?!\/)/.test(value))location.assign(value);break;
+   case 'replace':if(/^\/(?!\/)/.test(value))location.replace(value);break;
    case 'load':return storage.get('preview');
    case 'store':storage.set('preview',value);break;
    case 'clear':storage.set('preview','');break;
@@ -81,4 +82,7 @@ window.addEventListener('keydown',e=>{
  }
 });
 window.addEventListener('resize',()=>{if(last>=0)redraw(last)});
-await init();
+try{await init()}catch(error){
+ if(document.documentElement.dataset.auth==='pending')document.documentElement.dataset.auth='out';
+ throw error;
+}

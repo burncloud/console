@@ -232,6 +232,9 @@ fn copy(mut st: Signal<State>, label: &'static str, content: String) {
 pub fn go(r: Region, slug: &str) {
     bridge("go", &r.href(slug));
 }
+pub fn replace(r: Region, slug: &str) {
+    bridge("replace", &r.href(slug));
+}
 pub fn execute(st: &mut State, r: Region) {
     let cmd = st.command.clone();
     let mut args = cmd.split_whitespace();
