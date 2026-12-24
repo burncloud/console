@@ -9,7 +9,7 @@ use axum::{
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::Path,
 };
 
@@ -29,7 +29,6 @@ pub(super) struct Packed {
     pub(super) mime: &'static str,
     pub(super) raw: Bytes,
     gzip: Option<Bytes>,
-    br: Option<Bytes>,
     etag: HeaderValue,
 }
 
@@ -47,19 +46,28 @@ fn compressible(mime: &str) -> bool {
         || mime.starts_with("image/svg+xml")
 }
 
-fn gzip(bytes: &[u8]) -> Option<Bytes> {
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-    encoder.write_all(bytes).ok()?;
-    let out = encoder.finish().ok()?;
-    (out.len() < bytes.len()).then(|| out.into())
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xedb8_8320
+            };
+        }
+    }
+    !crc
 }
 
-fn brotli(bytes: &[u8]) -> Option<Bytes> {
-    let mut out = Vec::new();
-    {
-        let mut writer = brotli::CompressorWriter::new(&mut out, 4096, 5, 22);
-        writer.write_all(bytes).ok()?;
-    }
+fn gzip(bytes: &[u8]) -> Option<Bytes> {
+    let deflated = miniz_oxide::deflate::compress_to_vec(bytes, 9);
+    let mut out = Vec::with_capacity(deflated.len().saturating_add(18));
+    out.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x00, 0xff]);
+    out.extend_from_slice(&deflated);
+    out.extend_from_slice(&crc32(bytes).to_le_bytes());
+    out.extend_from_slice(&u32::try_from(bytes.len()).ok()?.to_le_bytes());
     (out.len() < bytes.len()).then(|| out.into())
 }
 
@@ -76,28 +84,22 @@ fn etag(bytes: &[u8]) -> HeaderValue {
 
 pub(super) fn pack(mime: &'static str, bytes: impl Into<Bytes>) -> Packed {
     let raw = bytes.into();
-    let (gzip, br) = if compressible(mime) {
-        (gzip(&raw), brotli(&raw))
-    } else {
-        (None, None)
-    };
+    let gzip = compressible(mime).then(|| gzip(&raw)).flatten();
     Packed {
         mime,
         etag: etag(&raw),
         raw,
         gzip,
-        br,
     }
 }
 
-fn accepted(headers: &HeaderMap) -> (bool, bool) {
+fn accepted(headers: &HeaderMap) -> bool {
     let mut gzip = false;
-    let mut br = false;
     let Some(value) = headers
         .get("accept-encoding")
         .and_then(|value| value.to_str().ok())
     else {
-        return (false, false);
+        return false;
     };
     for item in value.split(',') {
         let mut parts = item.split(';');
@@ -117,13 +119,11 @@ fn accepted(headers: &HeaderMap) -> (bool, bool) {
         if quality <= 0.0 {
             continue;
         }
-        if name.trim().eq_ignore_ascii_case("br") {
-            br = true;
-        } else if name.trim().eq_ignore_ascii_case("gzip") {
+        if name.trim().eq_ignore_ascii_case("gzip") {
             gzip = true;
         }
     }
-    (br, gzip)
+    gzip
 }
 
 fn fresh(headers: &HeaderMap, etag: &HeaderValue) -> bool {
@@ -141,12 +141,7 @@ fn fresh(headers: &HeaderMap, etag: &HeaderValue) -> bool {
 }
 
 pub(super) fn serve(file: &Packed, headers: &HeaderMap, cache: bool) -> Response {
-    let (br, gzip) = accepted(headers);
-    let (encoding, body) = if cache && br {
-        file.br.as_ref().map_or((None, file.raw.clone()), |bytes| {
-            (Some("br"), bytes.clone())
-        })
-    } else if cache && gzip {
+    let (encoding, body) = if cache && accepted(headers) {
         file.gzip
             .as_ref()
             .map_or((None, file.raw.clone()), |bytes| {
@@ -168,7 +163,7 @@ pub(super) fn serve(file: &Packed, headers: &HeaderMap, cache: bool) -> Response
     if cache {
         response.headers_mut().insert("cache-control", CACHE);
         response.headers_mut().insert("etag", file.etag.clone());
-        if file.gzip.is_some() || file.br.is_some() {
+        if file.gzip.is_some() {
             response
                 .headers_mut()
                 .insert("vary", HeaderValue::from_static("Accept-Encoding"));
@@ -348,7 +343,8 @@ mod tests {
         let compressed = assets
             .get("/console/console.js", false, &gzip_headers)
             .unwrap();
-        assert_eq!(compressed.headers()["content-encoding"], "br");
+        assert_eq!(compressed.headers()["content-encoding"], "gzip");
+        assert_eq!(compressed.headers()["vary"], "Accept-Encoding");
         let mut cached = HeaderMap::new();
         cached.insert("if-none-match", etag);
         let fresh = assets.get("/console/console.js", false, &cached).unwrap();

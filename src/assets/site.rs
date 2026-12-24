@@ -355,7 +355,7 @@ mod tests {
         headers.insert("accept-encoding", HeaderValue::from_static("gzip, br"));
         let wasm_reply = site.get("/pkg/burn_bg.wasm", false, &headers).unwrap();
         assert_eq!(wasm_reply.headers()["cache-control"], "public, no-cache");
-        assert_eq!(wasm_reply.headers()["content-encoding"], "br");
+        assert_eq!(wasm_reply.headers()["content-encoding"], "gzip");
         let stored = &site.0["/pkg/burn_bg.wasm"].raw;
         assert!(stored.starts_with(b"\0asm\x01\0\0\0"));
         assert!(stored.len() < wasm.len());
@@ -368,7 +368,7 @@ mod tests {
         let fresh = site.get("/register/", false, &cached).unwrap();
         assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
         let css = site.get("/world.css", false, &headers).unwrap();
-        assert_eq!(css.headers()["content-encoding"], "br");
+        assert_eq!(css.headers()["content-encoding"], "gzip");
         let ops = site.get("/ops/", true, &headers).unwrap();
         assert!(ops.headers().get("etag").is_none());
     }
