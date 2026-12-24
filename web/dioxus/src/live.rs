@@ -112,7 +112,11 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     if matches!(action, Action::Logout) {
         session.write().identity = identity::Identity::default();
     }
-    let mut op = session.write().api.request(action)?;
+    let op = session.write().api.request(action)?;
+    complete(session, op, ledger).await
+}
+
+async fn complete(mut session: Signal<Session>, mut op: Request, ledger: bool) -> Result<(), Fault> {
     let id = op.id;
     if let Err(error) = identity::upgrade(session, &mut op).await {
         session.write().api.abort_for(id);
@@ -138,6 +142,17 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
         reveal(session, key);
     }
     Ok(())
+}
+
+fn start_top_up(mut session: Signal<Session>, amount: String) {
+    { let mut data = session.write(); if data.waiting { return; } data.waiting = true; data.error = None; }
+    spawn(async move {
+        let started = session.write().api.top_up(&amount);
+        let result = match started { Ok(op) => complete(session, op, false).await, Err(fault) => Err(fault) };
+        let mut data = session.write();
+        data.waiting = false;
+        if let Err(fault) = result { data.error = Some(fault); }
+    });
 }
 
 fn start(
@@ -379,7 +394,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
             input{id:"topup-amount",name:"amount",dir:"ltr",inputmode:"decimal",placeholder:"10.00",disabled:state.waiting}
           }
           button{r#type:"button",class:"primary",disabled:state.waiting,
-            onclick:move |_|{ let amount = crate::ui::value("topup-amount"); if !amount.is_empty() { start(session,r,vec![Action::TopUp{amount}],None); } },
+            onclick:move |_|{ let amount = crate::ui::value("topup-amount"); if !amount.is_empty() { start_top_up(session, amount); } },
             if r.code.starts_with("zh"){"前往 Stripe 支付"}else{"Pay with Stripe"}
           }
         }

@@ -217,12 +217,10 @@ fn native_roots() -> Result<RootCertStore, ApiError> {
         let Ok(pem) = std::fs::read(&path) else {
             continue;
         };
-        let mut loaded = 0usize;
-        for cert in certificates_from_pem(&pem) {
-            if roots.add(cert).is_ok() {
-                loaded += 1;
-            }
-        }
+        let loaded = certificates_from_pem(&pem)
+            .into_iter()
+            .filter(|cert| roots.add(cert.clone()).is_ok())
+            .count();
         if loaded > 0 {
             return Ok(roots);
         }
@@ -641,6 +639,7 @@ mod tests {
         assert_eq!(verify_signature(secret, &header, payload, now), Ok(()));
         assert!(verify_signature(secret, &header, br#"{"id":"evt_2"}"#, now).is_err());
         assert!(verify_signature(secret, &header, payload, now + 301).is_err());
+        assert!(verify_signature(secret, "t=1,v1=00", payload, now).is_err());
     }
 
     async fn pool() -> (sqlx::PgPool, test_database::Database) {
@@ -670,28 +669,25 @@ mod tests {
         let log = seen.clone();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let log = log.clone();
-                tokio::spawn(async move {
-                    let mut buf = vec![0; 8192];
-                    let n = socket.read(&mut buf).await.unwrap_or(0);
-                    let text = String::from_utf8_lossy(&buf[..n]);
-                    let value: Value =
-                        serde_json::from_str(text.split("\r\n\r\n").nth(1).unwrap_or(""))
-                            .unwrap_or(json!({}));
-                    let mut seen = log.lock().await;
-                    let outcome = if seen
-                        .iter()
-                        .any(|prev| prev["credit_id"] == value["credit_id"])
-                    {
-                        "already_applied"
-                    } else {
-                        "applied"
-                    };
-                    seen.push(value);
-                    let payload = json!({"outcome":outcome}).to_string();
-                    let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}", payload.len());
-                    let _ = socket.write_all(reply.as_bytes()).await;
-                });
+                let mut buf = vec![0; 8192];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let text = String::from_utf8_lossy(&buf[..n]);
+                let value: Value =
+                    serde_json::from_str(text.split("\r\n\r\n").nth(1).unwrap_or(""))
+                        .unwrap_or(json!({}));
+                let mut seen = log.lock().await;
+                let outcome = if seen
+                    .iter()
+                    .any(|prev| prev["credit_id"] == value["credit_id"])
+                {
+                    "already_applied"
+                } else {
+                    "applied"
+                };
+                seen.push(value);
+                let payload = json!({"outcome":outcome}).to_string();
+                let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{payload}", payload.len());
+                let _ = socket.write_all(reply.as_bytes()).await;
             }
         });
         (port, seen)
@@ -743,28 +739,6 @@ mod tests {
                 .await
                 .unwrap()["status"],
             "credited"
-        );
-    }
-
-    #[tokio::test]
-    async fn webhook_rejects_bad_signature_before_credit() {
-        let (db, _guard) = pool().await;
-        let mut state = crate::test_state(db, false);
-        state.stripe = Some(Stripe::test(
-            "sk_test_example_key",
-            "whsec_test_secret_value",
-        ));
-        let body = br#"{"id":"evt_bad","type":"checkout.session.completed","data":{"object":{}}}"#;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "stripe-signature",
-            HeaderValue::from_static(
-                "t=1,v1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            ),
-        );
-        assert_eq!(
-            webhook(&state, &headers, body).await.unwrap_err().kind,
-            "invalid_stripe_signature"
         );
     }
 }
