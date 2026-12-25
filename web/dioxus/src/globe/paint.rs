@@ -3,6 +3,7 @@ pub(crate) const SCRIPT: &str = r"
 const root=document.documentElement;
 const canvas=document.getElementById('world');
 if(canvas){
+root.dataset.globe='pending';
 const TAU=Math.PI*2;
 const hubsFor=code=>{
   const asia=[[-0.13,51.51],[139.69,35.68],[77.21,28.61],[103.82,1.35],[55.27,25.20],[151.21,-33.87],[37.62,55.75],[126.98,37.57],[36.82,-1.29]];
