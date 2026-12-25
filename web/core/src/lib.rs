@@ -40,6 +40,7 @@ enum Pending {
     Deactivate(String, &'static str),
     Prices,
     Policy(Option<Preference>),
+    TopUp,
 }
 
 #[derive(Default)]
@@ -117,6 +118,7 @@ struct View {
     prices: Vec<Price>,
     preference: Option<Preference>,
     plaintext: Option<String>,
+    checkout: Option<String>,
 }
 
 /// A single in-flight request and an in-memory view. No cookie storage or password cache.
@@ -206,6 +208,10 @@ impl Client {
     /// Move the newly issued key out once. Any subsequent request discards it.
     pub fn take_plaintext(&mut self) -> Option<String> {
         self.view.plaintext.take()
+    }
+    /// Stripe Checkout URL from the last successful top-up request.
+    pub fn take_checkout(&mut self) -> Option<String> {
+        self.view.checkout.take()
     }
     /// Cancel the outstanding request. A later completion for its id is rejected.
     pub fn abort(&mut self) {
@@ -323,7 +329,26 @@ impl Client {
                     .ok_or(Fault::Invalid)?;
                 key.status = reply.status;
             }
+            Pending::TopUp => self.accept_checkout(body)?,
         }
+        Ok(())
+    }
+    fn accept_checkout(&mut self, body: &str) -> Result<(), Fault> {
+        #[derive(Deserialize)]
+        struct Checkout {
+            #[serde(rename = "checkout_url")]
+            url: String,
+            currency: String,
+            status: String,
+        }
+        let reply: Checkout = decode(body)?;
+        if reply.currency != "USD"
+            || reply.status != "open"
+            || !reply.url.starts_with("https://checkout.stripe.com/")
+        {
+            return Err(Fault::Protocol);
+        }
+        self.view.checkout = Some(reply.url);
         Ok(())
     }
 }

@@ -121,7 +121,15 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     if matches!(action, Action::Logout) {
         session.write().identity = identity::Identity::default();
     }
-    let mut op = session.write().api.request(action)?;
+    let op = session.write().api.request(action)?;
+    complete(session, op, ledger).await
+}
+
+async fn complete(
+    mut session: Signal<Session>,
+    mut op: Request,
+    ledger: bool,
+) -> Result<(), Fault> {
     let id = op.id;
     if let Err(error) = identity::upgrade(session, &mut op).await {
         session.write().api.abort_for(id);
@@ -135,12 +143,45 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     if ledger {
         session.write().complete = true;
     }
+    if let Some(url) = session.write().api.take_checkout() {
+        #[cfg(target_arch = "wasm32")]
+        web_sys::window()
+            .ok_or(Fault::Protocol)?
+            .location()
+            .set_href(&url)
+            .map_err(|_| Fault::Protocol)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = url;
+    }
     let plaintext = session.write().api.take_plaintext();
     if let Some(key) = plaintext {
         session.write().identity = identity::Identity::default();
         reveal(session, key);
     }
     Ok(())
+}
+
+fn start_top_up(mut session: Signal<Session>, amount: String) {
+    {
+        let mut data = session.write();
+        if data.waiting {
+            return;
+        }
+        data.waiting = true;
+        data.error = None;
+    }
+    spawn(async move {
+        let started = session.write().api.top_up(&amount);
+        let result = match started {
+            Ok(op) => complete(session, op, false).await,
+            Err(fault) => Err(fault),
+        };
+        let mut data = session.write();
+        data.waiting = false;
+        if let Err(fault) = result {
+            data.error = Some(fault);
+        }
+    });
 }
 
 fn mark_auth(state: &str) {
@@ -464,6 +505,61 @@ fn signed(amount: i64) -> String {
     let sign = if amount < 0 { "−" } else { "" };
     format!("{sign}{}", dollars(amount.unsigned_abs()))
 }
+async fn credited(id: &str) -> bool {
+    if id.len() != 36
+        || !id
+            .strip_prefix("pay_")
+            .is_some_and(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return false;
+    }
+    let request = Request {
+        id: 0,
+        method: "GET",
+        path: format!("/console/v1/payments?id={id}"),
+        csrf: None,
+        body: None,
+    };
+    let Some((200, body)) = send(request).await else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&body)
+        .is_ok_and(|v| v["payment_id"] == id && v["status"] == "credited")
+}
+
+#[component]
+fn TopUp(session: Signal<Session>, zh: bool) -> Element {
+    let paid = crate::market::query("paid");
+    let confirmed = use_resource(|| async {
+        if crate::market::query("paid").as_deref() == Some("1") {
+            return credited(&crate::market::query("id").unwrap_or_default()).await;
+        }
+        false
+    });
+    let waiting = session.read().waiting;
+    rsx! {
+        match paid.as_deref() {
+            Some("0") => rsx!{p{class:"banner",role:"status",if zh{"已取消 Stripe 支付。"}else{"Stripe Checkout canceled."}}},
+            Some("1") => rsx!{p{class:"banner",role:"status",
+                if confirmed() == Some(true) { if zh{"充值已到账。"}else{"Wallet credited."} }
+                else if zh{"充值尚未确认，请稍后刷新。"}else{"Top-up not yet confirmed. Reload to check again."}
+            }},
+            _ => rsx!{},
+        }
+        form{id:"topup",onsubmit:move |ev|{
+            ev.prevent_default();
+            if let Some(amount) = ev.values().get("amount") { start_top_up(session, amount.as_value()); }
+        },
+          label{if zh{"充值 USD"}else{"Top up USD"}
+            input{name:"amount",dir:"ltr",inputmode:"decimal",required:true,placeholder:"10.00",disabled:waiting}
+          }
+          button{r#type:"submit",class:"primary",disabled:waiting,
+            if zh{"前往 Stripe 支付"}else{"Pay with Stripe"}
+          }
+        }
+    }
+}
+
 fn statement(session: Signal<Session>, r: Region, state: &Session, overview: bool) -> Element {
     let label = r.w;
     let api = &state.api;
@@ -480,6 +576,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
            div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
         }
       }
+      if overview { TopUp { session, zh: r.code.starts_with("zh") } }
       if let Some(u)=usage{
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
@@ -692,6 +789,24 @@ fn console_shell(r: Region, route: &str) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn top_up_is_only_on_the_overview() {
+        #[component]
+        fn Statement(overview: bool, zh: bool) -> Element {
+            let session = use_signal(Session::default);
+            let r = REGIONS
+                .iter()
+                .find(|r| r.code == if zh { "zh-cn" } else { "en" })
+                .unwrap();
+            let state = session.read();
+            statement(session, *r, &state, overview)
+        }
+        let render = |overview, zh| dioxus_ssr::render_element(rsx! { Statement { overview, zh } });
+        assert!(render(true, false).contains("Top up USD"));
+        assert!(render(true, true).contains("充值 USD"));
+        assert!(!render(false, false).contains("topup"));
+    }
+
     #[test]
     fn preferences_are_confined_to_settings() {
         #[component]

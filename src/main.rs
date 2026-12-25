@@ -28,6 +28,7 @@ mod identity_v2;
 mod inference;
 mod ops;
 mod session;
+mod stripe;
 #[cfg(test)]
 mod test_database;
 
@@ -74,6 +75,7 @@ struct State {
     bearer: Arc<str>,
     mutation: Arc<Mutex<()>>,
     readiness: Arc<ops::Readiness>,
+    stripe: Option<stripe::Stripe>,
 }
 
 #[cfg(test)]
@@ -90,6 +92,7 @@ fn test_state(db: PgPool, ops: bool) -> State {
         bearer: "".into(),
         mutation: Arc::default(),
         readiness: Arc::default(),
+        stripe: None,
     }
 }
 
@@ -196,6 +199,25 @@ async fn serve(listener: TcpListener, tls: TlsAcceptor, state: Arc<State>) -> io
     }
 }
 
+async fn migrate_console(
+    customer: &State,
+    password: String,
+) -> Result<(), Box<dyn std::error::Error>> {
+    session::migrate(customer, &password)
+        .await
+        .map_err(|_| io::Error::other("account schema"))?;
+    session::verify_owner(&customer.db, password)
+        .await
+        .map_err(|_| io::Error::other("owner credential mismatch"))?;
+    ops::approval::migrate(&customer.db)
+        .await
+        .map_err(|_| io::Error::other("approval schema"))?;
+    stripe::migrate(&customer.db)
+        .await
+        .map_err(|_| io::Error::other("stripe schema"))?;
+    Ok(())
+}
+
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config: Config = serde_json::from_reader(io::stdin().lock())?;
     if config
@@ -247,16 +269,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         bearer: config.admin_token.into(),
         mutation: Arc::default(),
         readiness: Arc::default(),
+        stripe: stripe::from_env()?,
     };
-    session::migrate(&customer, &config.ops_password)
-        .await
-        .map_err(|_| io::Error::other("account schema"))?;
-    session::verify_owner(&customer.db, config.ops_password)
-        .await
-        .map_err(|_| io::Error::other("owner credential mismatch"))?;
-    ops::approval::migrate(&customer.db)
-        .await
-        .map_err(|_| io::Error::other("approval schema"))?;
+    migrate_console(&customer, config.ops_password).await?;
     if config.direct_funding_for_tests && (!config.operators.is_empty() || sqlx::query_scalar::<_,bool>(
         "SELECT EXISTS(SELECT 1 FROM console_accounts WHERE role='admin' AND account<>'ops_admin')
          OR EXISTS(SELECT 1 FROM console_approvals)"
@@ -283,6 +298,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         bearer: customer.bearer.clone(),
         mutation: customer.mutation.clone(),
         readiness: customer.readiness.clone(),
+        stripe: None,
     };
     let ops = Arc::new(ops);
     ops::start_monitor(&ops)
