@@ -49,7 +49,7 @@ fn secure(mut res: Response) -> Response {
     res
 }
 
-fn single<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>, ApiError> {
+pub(crate) fn single<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>, ApiError> {
     let mut values = headers.get_all(key).iter();
     let val = values.next();
     if values.next().is_some() {
@@ -262,6 +262,7 @@ async fn pending(
         | "/price-reviews/confirm"
         | "/price-reviews/reject"
         | "/play"
+        | "/payments"
         | "/settings/customer-type" => &path[1..],
         _ => return Err(error(404, "not_found")),
     };
@@ -410,13 +411,41 @@ fn site_response(
         return Ok(None);
     }
     check_host(req, origin)?;
-    let mut page = assets.page(req.uri.path(), ops, &req.headers);
+    let path = req.uri.path();
+    let mut page = assets.page(path, ops, &req.headers);
     if req.method == "HEAD" {
+        if page.is_none() && !ops && req.uri.query().is_none() {
+            page = assets.get(path, false, &req.headers);
+        }
         if let Some(response) = &mut page {
             *response.body_mut() = Body::empty();
         }
     }
     Ok(page)
+}
+
+async fn stripe_webhook(state: &State, req: &Parts, body: Incoming) -> Reply {
+    check_host(req, &state.origin)?;
+    if req.method != "POST" || req.uri.query().is_some() {
+        return Err(error(405, "method_not_allowed"));
+    }
+    if !single(&req.headers, "content-type")?.is_some_and(|v| {
+        v.split(';')
+            .next()
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+    }) {
+        return Err(error(415, "json_required"));
+    }
+    let bytes = tokio::time::timeout(
+        Duration::from_secs(10),
+        to_bytes(Body::new(body), 256 * 1024),
+    )
+    .await
+    .map_err(|_| error(408, "read_timeout"))?
+    .map_err(|_| error(413, "too_large"))?;
+    crate::stripe::webhook(state, &req.headers, &bytes)
+        .await
+        .map(|v| data(&v))
 }
 
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
@@ -454,6 +483,9 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
     }
     if let Some(page) = site_response(&req, &state.origin, &state.assets, state.ops)? {
         return Ok(page);
+    }
+    if !state.ops && req.method != "GET" && path == "/stripe/webhook" {
+        return stripe_webhook(state, &req, body).await;
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
         if state.readiness.ready() && state.assets.has_page("/console/play/", false) {
@@ -538,6 +570,9 @@ mod tests {
             "/",
             "/models/?q=abc",
             "/pricing/",
+            "/terms/",
+            "/privacy/",
+            "/contact/",
             "/start.js",
             "/pkg/burn_bg.wasm",
         ] {

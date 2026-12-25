@@ -286,4 +286,37 @@ impl Client {
             body,
         })
     }
+    /// Start a Stripe Checkout top-up for the signed-in wallet.
+    ///
+    /// # Errors
+    /// Rejects simultaneous requests, missing authentication and invalid amounts.
+    pub fn top_up(&mut self, amount: &str) -> Result<Request, Fault> {
+        if self.busy() {
+            return Err(Fault::Busy);
+        }
+        let csrf = self
+            .view
+            .session
+            .as_ref()
+            .map(|s| s.csrf.clone())
+            .ok_or(Fault::Unauthorized)?;
+        let id = self.sequence.checked_add(1).ok_or(Fault::Invalid)?;
+        if amount.is_empty()
+            || amount.len() > 16
+            || !amount.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return Err(Fault::Invalid);
+        }
+        self.view.checkout = None;
+        self.sequence = id;
+        self.view.plaintext = None;
+        self.pending = Some(Pending::TopUp);
+        Ok(Request {
+            id,
+            method: "POST",
+            path: "/console/v1/payments".to_owned(),
+            csrf: Some(csrf),
+            body: Some(json!({"amount":amount}).to_string()),
+        })
+    }
 }

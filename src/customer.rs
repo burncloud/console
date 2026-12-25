@@ -46,7 +46,11 @@ pub(crate) async fn dispatch(
         return Err(ApiError::new(403, "forbidden"));
     }
     if (method == "GET" && !body.is_empty())
-        || (!query.is_empty() && !matches!((method, path), ("GET", "/usage" | "/ledger" | "/keys")))
+        || (!query.is_empty()
+            && !matches!(
+                (method, path),
+                ("GET", "/usage" | "/ledger" | "/keys" | "/payments")
+            ))
     {
         return Err(invalid());
     }
@@ -54,6 +58,8 @@ pub(crate) async fn dispatch(
     match (method, path) {
         ("POST", "/play") => crate::inference::play(state, account, body).await,
         ("GET", "/balance") => statement::balance(&state.db, account).await,
+        ("POST", "/payments") => crate::stripe::create(state, account, body).await,
+        ("GET", "/payments") => crate::stripe::status(state, account, query).await,
         ("GET", "/usage") => statement::usage(&state.db, account, query).await,
         ("GET", "/ledger") => statement::ledger(&state.db, account, query).await,
         ("GET", "/prices") => prices(&state.db).await,

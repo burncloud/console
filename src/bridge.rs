@@ -105,6 +105,11 @@ impl State {
             .await
             .map_err(|_| ApiError::new(504, "relay_timeout"))?
     }
+    pub(crate) async fn credit_relay(&self, body: Value) -> ApiResult {
+        timeout(Duration::from_secs(8), self.send("credits", body))
+            .await
+            .map_err(|_| ApiError::new(504, "relay_timeout"))?
+    }
     async fn send(&self, route: &str, body: Value) -> ApiResult {
         let socket = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port))
             .await

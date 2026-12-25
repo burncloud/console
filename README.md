@@ -40,6 +40,8 @@ cargo run --locked --bin burncloud-console-build -- .
 }
 ```
 
+客户自助充值走 Stripe Checkout。`STRIPE_SECRET_KEY` 与 `STRIPE_WEBHOOK_SECRET` 只从环境变量读取；未同时设置时 `POST /console/v1/payments` 返回 `stripe_unconfigured`。已登录客户提交 USD 金额后得到 `checkout_url`。Stripe 向 `POST /stripe/webhook` 投递事件，Console 校验签名并以 `credit_id=stripe-<session id>` 调用 Router 入账，重复事件不会二次入账。上线前把 webhook 指到客户站点该路径，并订阅 `checkout.session.completed` 与 `checkout.session.async_payment_succeeded`。
+
 ### 入口与验收
 
 - 两个服务都监听 `127.0.0.1`。示例中的端口和域名仅用于说明。证书为 DER，私钥为 PKCS#8 DER。客户反向代理应校验回源证书和名称，保留客户的 Host、Origin、路径和查询串。配置中使用小写 HTTPS 来源，省去默认端口 443 和结尾斜线。只代理客户端口。外部域名变化时也要调整静态发布器的 canonical 地址。

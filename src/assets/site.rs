@@ -350,6 +350,9 @@ pub(super) mod tests {
             "docs/chat/index.html",
             "docs/models/index.html",
             "pricing/index.html",
+            "terms/index.html",
+            "privacy/index.html",
+            "contact/index.html",
         ] {
             let path = root.join(key);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
