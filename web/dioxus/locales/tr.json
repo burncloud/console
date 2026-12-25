@@ -1,11 +1,4 @@
 {
-  "terms": "Hizmet Koşulları",
-  "privacy": "Gizlilik Politikası",
-  "contact": "İletişim ve Ödeme",
-  "terms_text": "API’yi yasalara uygun kullanın ve yalnızca paylaşma hakkınız olan içerikleri gönderin. API anahtarlarınızı koruyun. Hesabınızdaki kullanımı geçerli model tarifelerine göre ödemekle yükümlüsünüz.",
-  "privacy_text": "BurnCloud Ltd. kimlik doğrulama için hesap bilgilerini, ücret hesaplamak için kullanım kayıtlarını kullanır. API istekleri işlenmek üzere model sağlayıcılarına iletilir. Verilerinize erişmek, bunları düzeltmek veya silmek için bize ulaşın.",
-  "payment_text": "Hesap açma ve bakiye yükleme desteği için hesap adını ve tutarı belirtin. Şirket hesabına manuel havaleden önce banka bilgilerini, USDT için ağı ve cüzdan adresini doğrulayın. Parola veya API anahtarı göndermeyin.",
-  "catalog_request": "Herkese açık kataloğa modeller ekliyoruz. Erişim ve fiyat talebi için istediğiniz modeli bize bildirin.",
   "home": "Ana sayfa",
   "models": "Modeller",
   "pricing": "Fiyatlar",

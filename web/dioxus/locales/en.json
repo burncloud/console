@@ -1,11 +1,4 @@
 {
-  "terms": "Terms of Service",
-  "privacy": "Privacy Policy",
-  "contact": "Contact & Payment",
-  "terms_text": "Use the API lawfully and only submit content you have the right to share. Protect your API keys. You are responsible for usage charges on your account at the applicable model rates.",
-  "privacy_text": "BurnCloud Ltd. uses account details to authenticate you and usage records to calculate charges. API requests are routed to model providers for processing. Contact us about access, corrections or deletion.",
-  "payment_text": "For assisted account setup or top-ups, send your account name and requested amount. Before paying by offline corporate bank transfer or USDT, confirm the bank details or the network and wallet address with us. Never send passwords or API keys.",
-  "catalog_request": "We’re adding models to the public catalog. Tell us which model you need to request access and pricing.",
   "home": "Home",
   "models": "Models",
   "pricing": "Pricing",

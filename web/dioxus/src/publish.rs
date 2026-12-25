@@ -402,12 +402,52 @@ mod tests {
     }
 
     #[test]
+    fn localized_policy_pages_include_copy_footer_and_contact_details() {
+        for (index, &region) in REGIONS.iter().enumerate() {
+            for (slug, title, text) in region.policies() {
+                let html = dioxus_ssr::render_element(document(index, slug));
+                let (page, footer) = html.split_once("<footer class=\"site-links\"").unwrap();
+                assert!(page.contains(&format!("<h1>{}</h1>", title.replace('&', "&amp;"))));
+                assert!(
+                    page.contains(&format!("<p>{text}</p>")),
+                    "{} {slug}",
+                    region.code
+                );
+                for link in ["terms", "privacy", "contact"] {
+                    assert!(footer.contains(&format!("href=\"{}\"", region.href(link))));
+                }
+                if slug == "contact" {
+                    let address = page
+                        .split_once("<address")
+                        .unwrap()
+                        .1
+                        .split_once("</address>")
+                        .unwrap()
+                        .0;
+                    for detail in ["BurnCloud Ltd.", "main@burncloud.com", "18825086801"] {
+                        assert!(address.contains(detail));
+                    }
+                    assert!(text.contains("USDT"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn empty_models_and_pricing_keep_a_single_status() {
         if !cfg!(feature = "preview") {
             for slug in ["models", "pricing"] {
                 let html = dioxus_ssr::render_element(document(1, slug));
                 assert!(html.contains("id=\"catalog-page\""), "{slug}");
-                assert!(html.contains(REGIONS[1].w.catalog_request), "{slug}");
+                let status = html
+                    .split_once("id=\"catalog-status\"")
+                    .unwrap()
+                    .1
+                    .split_once("</p>")
+                    .unwrap()
+                    .0;
+                assert!(status.contains(REGIONS[1].w.catalog_request), "{slug}");
+                assert!(status.contains("href=\"/zh-cn/contact/\""), "{slug}");
                 assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
                 assert!(
                     !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),

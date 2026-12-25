@@ -1,11 +1,4 @@
 {
-  "terms": "Điều khoản dịch vụ",
-  "privacy": "Chính sách quyền riêng tư",
-  "contact": "Liên hệ và thanh toán",
-  "terms_text": "Hãy sử dụng API đúng pháp luật và chỉ gửi nội dung bạn có quyền chia sẻ. Bảo mật khóa API và thanh toán phí sử dụng trên tài khoản theo đơn giá từng mô hình.",
-  "privacy_text": "BurnCloud Ltd. dùng thông tin tài khoản để xác thực và nhật ký sử dụng để tính phí. Yêu cầu API được chuyển cho nhà cung cấp mô hình xử lý. Hãy liên hệ để xem, sửa hoặc xóa dữ liệu của bạn.",
-  "payment_text": "Để được nhân viên hỗ trợ mở tài khoản và nạp tiền, hãy cung cấp tên tài khoản và số tiền. Trước khi chuyển khoản thủ công vào tài khoản công ty, hãy xác nhận thông tin ngân hàng. Với USDT, hãy xác nhận mạng và địa chỉ ví. Không gửi mật khẩu hoặc khóa API.",
-  "catalog_request": "Chúng tôi đang bổ sung mô hình vào danh mục công khai. Hãy cho biết mô hình bạn cần để yêu cầu quyền truy cập và báo giá.",
   "home": "Trang chủ",
   "models": "Mô hình",
   "pricing": "Giá",

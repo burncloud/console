@@ -1,11 +1,4 @@
 {
-  "terms": "Gebruiksvoorwaarden",
-  "privacy": "Privacybeleid",
-  "contact": "Contact en betaling",
-  "terms_text": "Gebruik de API volgens de wet en stuur alleen inhoud die u mag delen. Bescherm uw API-sleutels. U betaalt voor het gebruik van uw account volgens de geldende modeltarieven.",
-  "privacy_text": "BurnCloud Ltd. gebruikt accountgegevens voor authenticatie en gebruiksgegevens voor facturering. Modelaanbieders verwerken uw API-verzoeken. Neem contact op voor inzage, correctie of verwijdering van uw gegevens.",
-  "payment_text": "Vermeld voor hulp bij het openen of opwaarderen van een account de accountnaam en het bedrag. Controleer bij een handmatige overschrijving naar onze zakelijke rekening de bankgegevens en bij USDT het netwerk en het walletadres. Stuur geen wachtwoorden of API-sleutels.",
-  "catalog_request": "We voegen modellen toe aan de openbare catalogus. Geef aan welk model u nodig hebt om toegang en prijzen aan te vragen.",
   "home": "Start",
   "models": "Modellen",
   "pricing": "Prijzen",
