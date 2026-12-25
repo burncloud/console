@@ -8,10 +8,19 @@ use dioxus::prelude::*;
 pub fn App(locale: usize, route: String) -> Element {
     let region = REGIONS.get(locale).copied().unwrap_or(REGIONS[0]);
     let st = use_signal(initial);
-    let path = route.clone();
+    let mut path = use_signal(|| route.clone());
+    let mut place = use_signal(|| locale);
+    if path() != route {
+        path.set(route.clone());
+    }
+    if place() != locale {
+        place.set(locale);
+    }
     use_effect(move || {
+        let path = path();
+        let _locale = place();
         if !cfg!(feature = "preview") {
-            crate::market::load(st, path.clone());
+            crate::market::load(st, path);
         }
     });
     let data = st.read().clone();

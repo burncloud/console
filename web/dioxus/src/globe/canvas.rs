@@ -166,6 +166,7 @@ pub fn paint_world(active: usize) -> Draw {
     }
     context(&frame.plate)?.draw_image_with_html_canvas_element(&canvas, 0., 0.)?;
     FRAME.set(Some(frame));
+    let _ = root.set_attribute("data-globe", "ready");
     Ok(())
 }
 

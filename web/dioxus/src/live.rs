@@ -273,8 +273,17 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         }
         data
     });
-    let path = route.clone();
+    let mut path = use_signal(|| route.clone());
+    let mut place = use_signal(|| locale);
+    if path() != route {
+        path.set(route.clone());
+    }
+    if place() != locale {
+        place.set(locale);
+    }
     use_effect(move || {
+        let path = path();
+        let r = REGIONS[place()];
         if path.starts_with("console") {
             mark_auth("pending");
             load(session, r, &path);

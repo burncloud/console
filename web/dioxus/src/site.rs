@@ -1,7 +1,7 @@
 //! Browser entry for the SSR site. WebAssembly starts once; later pages reuse it.
 pub(crate) const SCRIPT: &str = r#"
 import init,{navigate,paint_world,paint_signal} from '/pkg/burn.js';
-let frame=0,animation=0,last=-1,observed,ready=false;
+let frame=0,animation=0,last=-1,observed,ready=false,visit=0;
 function scan(duration,fan=false){
   cancelAnimationFrame(animation);
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -46,9 +46,12 @@ function copyMeta(doc){
 async function openPage(url,push){
   const target=new URL(url,location.href);
   if(!ready||target.origin!==location.origin){location.assign(target.href);return}
+  const ticket=++visit;
   const reply=await fetch(target.href,{credentials:'same-origin',headers:{Accept:'text/html'}});
+  if(ticket!==visit)return;
   if(!reply.ok){location.assign(target.href);return}
   const doc=new DOMParser().parseFromString(await reply.text(),'text/html');
+  if(ticket!==visit)return;
   const next=doc.getElementById('main');
   const main=document.getElementById('main');
   if(!next||!main){location.assign(target.href);return}
@@ -145,6 +148,7 @@ mod tests {
             "paint_signal",
             "navigate(",
             "pushState",
+            "ticket!==visit",
             "application/ld+json",
             "1750",
         ] {
