@@ -348,7 +348,7 @@ async fn authenticate(mut st: Signal<Panel>, body: String) -> Result<(), u16> {
 }
 fn sign_in(mut st: Signal<Panel>, r: Region) -> Element {
     let w = r.w;
-    let disabled = st.read().busy || !cfg!(target_arch = "wasm32");
+    let disabled = st.read().busy;
     let login = move || {
         if st.read().busy {
             return;
@@ -370,10 +370,10 @@ fn sign_in(mut st: Signal<Panel>, r: Region) -> Element {
         div{class:"auth-art",img{src:"/console-glass.svg",alt:"BurnCloud"}}
         div{class:"auth-panel",id:"ops-login",
             h1{{local(r,"Operations","运营控制台")}}
-            div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();enter();},
+            form{id:"auth",method:"post",action:"/ops/v1/session",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();enter();},
             label{"{w.username}" input{id:"username",name:"username",autocomplete:"username",required:true,disabled}}
             label{"{w.password}" input{id:"password",name:"password",r#type:"password",autocomplete:"current-password",required:true,disabled}}
-            button{class:"primary",r#type:"button",onclick:move|_|click(),disabled,"{w.login}"}
+            button{class:"primary",r#type:"submit",onclick:move|_|click(),disabled,"{w.login}"}
             }
         }
     }}

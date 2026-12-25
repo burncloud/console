@@ -1,8 +1,6 @@
 //! Reproducible browser build with a local wasm-bindgen CLI and an external module loader.
 #![forbid(unsafe_code)]
 mod dioxus;
-#[path = "../../../src/assets/strip.rs"]
-mod strip;
 use std::{
     env,
     ffi::OsString,

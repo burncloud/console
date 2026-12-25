@@ -172,19 +172,15 @@ pub fn load(mut st: Signal<State>, path: String) {
     });
 }
 pub fn status(r: Region, s: &State) -> &'static str {
-    if s.market.error {
+    if s.market.error || s.market.current().is_none() {
         r.w.reload
-    } else if s.market.offers.is_none() {
-        "…"
-    } else if s.market.current().is_none() {
-        r.w.empty
     } else {
         ""
     }
 }
 pub fn select(mut st: Signal<State>, r: Region, s: &State) -> Element {
     let Some(current) = s.market.current() else {
-        return rsx! {span{role:"status",{status(r,s)}}};
+        return rsx! {span{id:"catalog-status",role:"status",{status(r,s)}}};
     };
     rsx! {
         select{class:"selectmodel",dir:"ltr","aria-label":r.w.model,value:"{current.id}",
@@ -278,7 +274,26 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         w.models
     };
     let Some(items) = s.market.offers.as_ref().filter(|rows| !rows.is_empty()) else {
-        return rsx! {section{class:"page",{heading(title,"BURNCLOUD")}p{role:"status",{status(r,s)}}a{class:"link",href:r.href(path),"{w.refresh}"}}};
+        if path == "pricing" {
+            return rsx! {section{class:"page",id:"catalog-page",
+                {heading(w.pricing,"TOKEN PRICING")}
+                div{class:"estimator quote",
+                    div{class:"calcSelect",label{"{w.model}"}span{id:"catalog-status",role:"status","{w.available}"}}
+                    for name in [w.uncached,w.cached,w.output]{
+                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",value:"0"}}
+                    }
+                    div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","—"}}
+                }
+                p{class:"subtext","{w.disclaimer}"}
+                h2{"{w.rate}"}
+                a{class:"link",href:r.href(path),"{w.refresh}"}
+            }};
+        }
+        return rsx! {section{class:"page",id:"catalog-page",
+            {heading(title,"BURNCLOUD")}
+            p{role:"status",id:"catalog-status","{w.available}"}
+            a{class:"link",href:r.href(path),"{w.refresh}"}
+        }};
     };
     if path == "pricing" {
         return pricing(st, r, s, items);
@@ -393,6 +408,23 @@ mod tests {
                 format!("{}?model=m%26plan%3Dquality", r.href("console/play"))
             );
         }
+    }
+    #[test]
+    fn empty_catalog_page_keeps_one_status_and_a_refresh_link() {
+        #[component]
+        fn EmptyModels() -> Element {
+            let st = use_signal(crate::catalog::State::default);
+            let html = page(st, crate::catalog::REGIONS[1], &st.read(), "models");
+            html
+        }
+        let html = dioxus_ssr::render_element(rsx! { EmptyModels {} });
+        assert!(html.contains("id=\"catalog-status\""));
+        assert_eq!(
+            html.matches(crate::catalog::REGIONS[1].w.available).count(),
+            1
+        );
+        assert!(!html.contains(crate::catalog::REGIONS[1].w.reload));
+        assert!(html.contains(crate::catalog::REGIONS[1].w.refresh));
     }
     #[test]
     fn bad_quotes_never_fall_back_to_demo() {

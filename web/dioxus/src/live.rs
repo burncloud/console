@@ -1,8 +1,10 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
 mod chat;
 pub(crate) mod identity;
-mod labels;
+pub(crate) mod labels;
 mod usage;
+pub(crate) fn receipt(r: Region) -> &'static str { labels::labels(r).receipt }
+pub(crate) fn charge(r: Region) -> &'static str { chat::charge(r) }
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now, replace};
 use burncloud_console_web::{
@@ -308,16 +310,19 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         }};
     }
     let Some(user) = state.api.username() else {
-        return rsx! {section{class:"page signed-out",
-          {icon("profile","new-only")}
-          {heading(label.console,"CONTROL ROOM")}
-          p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
-          div{class:"actions",
-           a{class:"primary",href:resume(r,"login"),"{label.login}"}
-           a{class:"outline",href:resume(r,"register"),"{label.register}"}
+        return rsx! {
+          section{class:"page signed-out",
+            {icon("profile","new-only")}
+            {heading(label.console,"CONTROL ROOM")}
+            p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
+            div{class:"actions",
+             a{class:"primary",href:resume(r,"login"),"{label.login}"}
+             a{class:"outline",href:resume(r,"register"),"{label.register}"}
+            }
+            a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
           }
-          a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
-        }};
+          {console_shell(r, &route)}
+        };
     };
     let body = match route.as_str() {
         "console/keys" => keys(session, r, &state),
@@ -404,7 +409,7 @@ fn auth(
         "ar" => "بايت",
         _ => "bytes",
     };
-    let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
+    let disabled = session.read().waiting;
     let submit = move || {
         if session.read().waiting {
             return;
@@ -425,7 +430,7 @@ fn auth(
        div{class:"auth-panel",
         div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
-        div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
+        form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
           label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"{label.username}"}
             if signup{small{class:"field-help",dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
           }
@@ -433,7 +438,7 @@ fn auth(
             if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
           }
           div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
-          button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
+          button{r#type:"submit",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
        }
       }
@@ -620,6 +625,55 @@ fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Ele
       }
     }
 }
+fn console_shell(r: Region, route: &str) -> Element {
+    let label = r.w;
+    rsx! {
+      section{id:"console-app",class:"page",hidden:true,
+        div{class:"heading",h2{"{label.console}"}}
+        div{class:"banner",
+          bdi{class:"customer-name",id:"console-user"}span{role:"status"}
+          button{class:"link",id:"logout",r#type:"button","{label.logout}"}
+        }
+        div{class:"pane",
+          nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
+            a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
+          }}
+          div{class:"dash","data-view":route.to_string(),id:"dash",
+            if route=="console/keys" {
+              div{class:"table-head",h2{"{label.keys}"}button{class:"primary",id:"create-key",r#type:"button","{label.create_key}"}}
+              div{id:"key-list"}div{id:"key-confirm",class:"prompt",hidden:true}div{id:"key-pager",class:"actions",dir:"ltr"}
+            } else if route=="console/profile" {
+              h2{"{label.settings}"}
+              div{class:"model-id account-id",code{id:"console-account",dir:"ltr"}}
+              h2{"{label.priority}"}
+              p{class:"subtext","{label.routing_help}"}
+              div{class:"tabs preferences",id:"pref-list","data-cheap":r.plan(0),"data-stable":r.plan(1),"data-quality":r.plan(2)}
+            } else if route=="console/play" {
+              div{class:"table-head",h2{"{label.play}"}bdi{id:"play-funds"}}
+              div{class:"table-head",label{"{label.model}"}div{id:"play-model"}}
+              div{class:"table-head",label{r#for:"play-key","{label.key_label}"}a{class:"link",href:r.href("console/keys"),"{label.keys} →"}}
+              input{r#type:"password",id:"play-key",dir:"ltr",autocomplete:"off",maxlength:97,style:"width:100%",placeholder:"{label.key_label}"}
+              div{class:"table-head",label{r#for:"play-prompt","{label.message}"}}
+              textarea{id:"play-prompt",dir:"auto",rows:"4",maxlength:8192,placeholder:"{label.prompt_hint}"}
+              div{class:"actions",label{input{id:"billable",r#type:"checkbox"}" "{chat::charge(r)}}}
+              div{class:"actions",button{class:"primary",id:"play-send",r#type:"button","{label.send}"}a{href:r.href("console/usage"),class:"link","{label.usage}"}}
+              p{id:"play-status",role:"status"}
+              pre{id:"play-answer",dir:"auto",style:"white-space:pre-wrap;overflow-wrap:anywhere"}
+            } else {
+              div{class:"table-head usage-head",h2{if route=="console"{"{label.overview}"}else{"{label.usage}"}}}
+              div{class:"stats",
+                div{small{"{label.funds}"}b{id:"stat-funds",dir:"ltr","—"}}
+                div{small{"{label.held}"}b{id:"stat-held",dir:"ltr","—"}}
+                div{small{"{label.spend}"}b{id:"stat-spend",dir:"ltr","—"}}
+              }
+              div{class:"records",id:"ledger"}div{id:"ledger-pager",class:"actions",dir:"ltr"}
+            }
+            a{class:"link refresh-view",href:r.href(route),"{label.refresh}"}
+          }
+        }
+      }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,10 +721,9 @@ mod tests {
         assert!(html.contains("href=\"/zh-cn/login/\""));
         assert!(html.contains("href=\"/zh-cn/register/\""));
         let css = include_str!("layout.rs");
-        assert!(css.contains(":root[data-auth=pending]"));
         assert!(css.contains(".signed-out .actions"));
         let publish = include_str!("publish.rs");
-        assert!(publish.contains("data-auth=\\\"pending\\\""));
+        assert!(!publish.contains("data-auth=\\\"pending\\\""));
         assert!(publish.contains("r.href(\"login\")"));
     }
     #[test]

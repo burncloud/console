@@ -14,6 +14,40 @@ pub(super) fn styles(section: &str) -> Element {
 }
 
 const SHELL: &str = r"
+.world-art{position:absolute;inset:0;z-index:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.hero .mast,.hero .try{position:relative;z-index:1}
+.world-svg{width:min(78vw,420px);height:min(78vw,420px);overflow:visible}
+.hero-wave{position:absolute;left:0;right:0;bottom:0;width:100%;height:34%;pointer-events:none}
+@media(min-width:1021px){.worldslot{position:static}.world-art{justify-content:flex-end;padding-inline-end:clamp(12px,5vw,80px)}.world-svg{width:min(42vw,560px);height:min(42vw,560px)}}
+.world-sea{fill:url(#world-fill)}.world-air{fill:url(#world-glow);opacity:.85}
+.world-rim{fill:none;stroke:url(#world-rim);stroke-width:1.7}
+.world-land{fill:#e9fbff;opacity:.92}.world-grid{fill:none;stroke:#6ebcff;stroke-width:.55;opacity:.28}
+.world-coast{fill:none;stroke:#b7e4ff;stroke-width:.8;opacity:.7}
+.hero .field{background:radial-gradient(ellipse 46% 52% at 74% 42%,#3d78ff44,transparent 72%),radial-gradient(ellipse 90% 28% at 70% 92%,#4d7dff33,transparent 74%)}
+.world-arc{fill:none;stroke:#9fd4ff;stroke-width:1.05;stroke-linecap:round;opacity:.92}
+.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:.9;opacity:.55}
+.world-orbit.alt{stroke:#c9b6ff;opacity:.4}
+.world-hub{fill:#f4ffff}.world-origin{fill:#f4ffff}
+.world-halo-city{fill:#59cbff;opacity:.28}
+.world-wave{fill:none;stroke:#6aa8ff;stroke-width:.85}
+:root[data-color=day] .world-sea{fill:#7eabea}:root[data-color=day] .world-land{fill:#0a2a6c}
+:root[data-color=day] .world-coast{stroke:#12356f;opacity:.55}:root[data-color=day] .world-grid{stroke:#2f5fb8;opacity:.28}
+:root[data-color=day] .world-air{opacity:.55}:root[data-color=day] .world-arc{stroke:#1f62d0}
+:root[data-color=day] .world-hub,:root[data-color=day] .world-origin{fill:#12356f}
+:root[data-color=day] .world-wave{stroke:#3d6fd0}:root[data-color=day] .hero-wave{opacity:.9}
+:root[data-color=day] .hero .field{background:radial-gradient(ellipse 46% 52% at 74% 42%,#7aa7ff33,transparent 72%),radial-gradient(ellipse 90% 28% at 70% 92%,#6d8dff22,transparent 74%)}
+#world{opacity:0}
+.hero .hero-row,.hero .try{min-height:48px}
+.hero-row [role=status],.hero-row select.selectmodel{display:flex;align-items:center;justify-content:center;min-height:48px;flex:1;min-width:0;text-align:center;color:var(--text)}
+@media(max-width:700px){
+  :root[data-edition=modern] .hero .hero-row>span{display:inline-flex!important;align-items:center;flex:none;min-width:2.6em;padding-inline:6px 2px;white-space:nowrap}
+  :root[data-edition=modern] .hero .hero-row{display:grid!important;grid-template-columns:max-content 44px minmax(0,1fr) 44px;align-items:center;gap:0;padding:2px 4px}
+  :root[data-edition=modern] .hero .hero-row .step{width:44px;min-width:44px}
+  :root[data-edition=modern] .hero .hero-row [role=status],:root[data-edition=modern] .hero .hero-row select.selectmodel{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:6px;justify-content:center}
+}
+@media(max-width:1020px){.worldslot{position:relative}.world-art{justify-content:center;padding:0}}
+@media(prefers-reduced-motion:no-preference){.world-orbit{animation:world-spin 48s linear infinite;transform-origin:200px 200px}.world-orbit.alt{animation-duration:64s;animation-direction:reverse}}
+@keyframes world-spin{to{transform:rotate(360deg)}}
 #modal.region-dialog{width:min(486px,calc(100% - 24px))}
 #modal .regions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 #modal .regions a{min-height:44px;min-width:0;padding:.65em .85em;border:0}

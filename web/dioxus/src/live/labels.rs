@@ -37,7 +37,7 @@ pub(super) fn labels(r: Region) -> Labels {
     }
 }
 
-pub(super) fn username_taken(r: Region) -> &'static str {
+pub(crate) fn username_taken(r: Region) -> &'static str {
     match r.code {
         "zh-cn" => "该用户名已被注册。请换一个用户名，或直接登录。",
         "zh-tw" => "此使用者名稱已被註冊。請改用其他名稱，或直接登入。",

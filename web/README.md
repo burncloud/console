@@ -2,13 +2,13 @@
 
 ## 默认客户站点
 
-`web/dioxus` 使用 Dioxus 0.6.3。原生程序用 Dioxus SSR 生成静态页面，浏览器加载同一套 Rust 组件和 WASM。首页地球、地形、轨迹与像素字标由 `src/globe` 使用 Rust 和 Canvas 2D 绘制。`world/preferences.js` 处理首次打开时的地区、外观和旧链接，`world/start.js` 负责加载 WASM、帧调度及浏览器能力。界面只使用 Dioxus。字体、品牌和地图资源均随站点提供。
+`web/dioxus` 使用 Dioxus 0.6.3。原生程序用 Dioxus SSR 生成静态页面。首页地球由 `src/globe` 在生成页面时写成 SVG，首次绘制即可显示。`world/preferences.js` 处理首次打开时的地区、外观和旧链接。发布时用站点脚本替换 `start.js`，负责目录、登录会话和控制台请求。界面只使用 Dioxus。字体、品牌和地图资源均随站点提供。
 
 界面位于 Console 的 `web/`，服务端边界位于 `src/`。`next` 保持现有契约和装配职责。`web/core` 提供现有客户协议，`web/src/network.rs` 是两个构建入口共享的同源传输。运营入口仍由原来的独立主机提供。
 
 ### 构建
 
-在仓库根目录使用 Rust 1.100.0、`wasm32-unknown-unknown` 和 `wasm-bindgen-cli 0.2.130`。首次构建需要下载根包和 `web/dioxus` 各自锁定的依赖。构建前移走相应的旧产物目录。构建失败时不会发布半成品。
+在仓库根目录使用 Rust 1.100.0。首次构建需要下载根包和 `web/dioxus` 各自锁定的依赖。构建前移走相应的旧产物目录。构建失败时不会发布半成品。
 
 ```bash
 cargo run --locked --bin burncloud-console-build -- .
