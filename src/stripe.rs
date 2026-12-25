@@ -1,8 +1,8 @@
-//! Stripe Checkout top-up. Secrets come from the environment. Credits use Router so Billing stays idempotent.
+//! Stripe Checkout wallet payments.
 use crate::{ApiError, ApiResult, State};
 use axum::http::HeaderMap;
-use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::hmac;
+use rustls::pki_types::pem::PemObject;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
@@ -10,11 +10,7 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpStream,
-    time::timeout,
-};
+use tokio::{net::TcpStream, time::timeout};
 use tokio_rustls::{
     rustls::{
         self,
@@ -188,7 +184,10 @@ fn urlencoding(value: &str) -> String {
 fn checkout_form(origin: &str, account: &str, payment_id: &str, cents: i64, nanos: i64) -> String {
     form_encode(&[
         ("mode", "payment".into()),
-        ("success_url", format!("{origin}/console/?paid=1")),
+        (
+            "success_url",
+            format!("{origin}/console/?paid=1&id={payment_id}"),
+        ),
         ("cancel_url", format!("{origin}/console/?paid=0")),
         ("client_reference_id", account.into()),
         ("metadata[account]", account.into()),
@@ -217,35 +216,12 @@ fn native_roots() -> Result<RootCertStore, ApiError> {
         let Ok(pem) = std::fs::read(&path) else {
             continue;
         };
-        let loaded = certificates_from_pem(&pem)
-            .into_iter()
-            .filter(|cert| roots.add(cert.clone()).is_ok())
-            .count();
-        if loaded > 0 {
+        roots.add_parsable_certificates(CertificateDer::pem_slice_iter(&pem).flatten());
+        if !roots.is_empty() {
             return Ok(roots);
         }
     }
     Err(stripe_unavailable())
-}
-
-fn certificates_from_pem(pem: &[u8]) -> Vec<CertificateDer<'static>> {
-    let Ok(text) = std::str::from_utf8(pem) else {
-        return Vec::new();
-    };
-    text.split("-----BEGIN CERTIFICATE-----")
-        .skip(1)
-        .filter_map(|part| part.split("-----END CERTIFICATE-----").next())
-        .filter_map(|body| {
-            STANDARD
-                .decode(
-                    body.chars()
-                        .filter(|c| !c.is_ascii_whitespace())
-                        .collect::<String>(),
-                )
-                .ok()
-                .map(CertificateDer::from)
-        })
-        .collect()
 }
 
 async fn stripe_post(stripe: &Stripe, path: &str, body: &str, idempotency: &str) -> ApiResult {
@@ -280,63 +256,35 @@ async fn stripe_https(stripe: &Stripe, path: &str, body: &str, idempotency: &str
         .await
         .map_err(|_| stripe_unavailable())?;
     let name = ServerName::try_from(host.to_owned()).map_err(|_| stripe_unavailable())?;
-    let mut tls = connector
+    let tls = connector
         .connect(name, socket)
         .await
         .map_err(|_| stripe_unavailable())?;
-    let request = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\nContent-Type: application/x-www-form-urlencoded\r\nIdempotency-Key: {idempotency}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        stripe.secret.as_ref(), body.len());
-    tls.write_all(request.as_bytes())
+    let (mut client, connection) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(tls))
+            .await
+            .map_err(|_| stripe_unavailable())?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let request = axum::http::Request::post(path)
+        .header("host", host)
+        .header("authorization", format!("Bearer {}", stripe.secret))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("idempotency-key", idempotency)
+        .body(axum::body::Body::from(body.to_owned()))
+        .map_err(|_| stripe_unavailable())?;
+    let response = client
+        .send_request(request)
         .await
         .map_err(|_| stripe_unavailable())?;
-    let mut raw = Vec::new();
-    let mut limited = tls.take(256 * 1024);
-    limited
-        .read_to_end(&mut raw)
-        .await
-        .map_err(|_| stripe_unavailable())?;
-    parse_http_json(&raw)
-}
-
-fn parse_http_json(raw: &[u8]) -> ApiResult {
-    let text = std::str::from_utf8(raw).map_err(|_| stripe_unavailable())?;
-    let (head, body) = text.split_once("\r\n\r\n").ok_or_else(stripe_unavailable)?;
-    let status = head
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse::<u16>().ok())
-        .ok_or_else(stripe_unavailable)?;
-    if !(200..300).contains(&status) {
+    if !response.status().is_success() {
         return Err(stripe_unavailable());
     }
-    let payload = if head
-        .to_ascii_lowercase()
-        .contains("transfer-encoding: chunked")
-    {
-        decode_chunked(body)?
-    } else {
-        body.to_owned()
-    };
-    serde_json::from_str(&payload).map_err(|_| stripe_unavailable())
-}
-
-fn decode_chunked(body: &str) -> Result<String, ApiError> {
-    let mut rest = body;
-    let mut out = String::new();
-    loop {
-        let (size, next) = rest.split_once("\r\n").ok_or_else(stripe_unavailable)?;
-        let n = usize::from_str_radix(size.trim(), 16).map_err(|_| stripe_unavailable())?;
-        if n == 0 {
-            break;
-        }
-        if next.len() < n + 2 {
-            return Err(stripe_unavailable());
-        }
-        out.push_str(&next[..n]);
-        rest = &next[n + 2..];
-    }
-    Ok(out)
+    let bytes = axum::body::to_bytes(axum::body::Body::new(response.into_body()), 256 * 1024)
+        .await
+        .map_err(|_| stripe_unavailable())?;
+    serde_json::from_slice(&bytes).map_err(|_| stripe_unavailable())
 }
 
 async fn wallet_open(db: &PgPool, account: &str) -> Result<(), ApiError> {
@@ -405,19 +353,6 @@ pub(crate) async fn status(state: &State, account: &str, query: &str) -> ApiResu
     )
 }
 
-fn header<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
-    let mut values = headers.get_all(name).iter();
-    let value = values
-        .next()
-        .ok_or_else(|| ApiError::new(400, "invalid_stripe_signature"))?;
-    if values.next().is_some() {
-        return Err(ApiError::new(400, "ambiguous_header"));
-    }
-    value
-        .to_str()
-        .map_err(|_| ApiError::new(400, "invalid_stripe_signature"))
-}
-
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -483,7 +418,7 @@ pub(crate) async fn webhook(state: &State, headers: &HeaderMap, body: &[u8]) -> 
     let stripe = state.stripe.as_ref().ok_or_else(unconfigured)?;
     verify_signature(
         &stripe.webhook_secret,
-        header(headers, "stripe-signature")?,
+        crate::entry::single(headers, "stripe-signature")?.ok_or_else(invalid)?,
         body,
         now_secs(),
     )?;
@@ -493,16 +428,6 @@ pub(crate) async fn webhook(state: &State, headers: &HeaderMap, body: &[u8]) -> 
         .filter(|id| id.starts_with("evt_") && id.len() <= 96)
         .ok_or_else(invalid)?;
     let kind = event["type"].as_str().unwrap_or("");
-    let inserted = sqlx::query(
-        "INSERT INTO console_stripe_events(event_id) VALUES($1) ON CONFLICT DO NOTHING",
-    )
-    .bind(event_id)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if inserted == 0 {
-        return Ok(json!({"received":true,"duplicate":true}));
-    }
     if !matches!(
         kind,
         "checkout.session.completed" | "checkout.session.async_payment_succeeded"
@@ -521,7 +446,6 @@ async fn apply_paid_session(state: &State, event_id: &str, session: &Value) -> A
     let credit = credit_id(session_id)?;
     let account = session["metadata"]["account"]
         .as_str()
-        .or_else(|| session["client_reference_id"].as_str())
         .ok_or_else(invalid)?;
     let payment_id = session["metadata"]["payment_id"]
         .as_str()
@@ -531,16 +455,19 @@ async fn apply_paid_session(state: &State, event_id: &str, session: &Value) -> A
         .and_then(|v| v.parse::<i64>().ok())
         .ok_or_else(invalid)?;
     let cents = session["amount_total"].as_i64().ok_or_else(invalid)?;
-    if session["currency"].as_str() != Some("usd")
+    if session["client_reference_id"] != account
+        || session["currency"].as_str() != Some("usd")
         || cents.checked_mul(NANOS_PER_CENT) != Some(nanos)
     {
         return Err(ApiError::new(409, "payment_mismatch"));
     }
+    wallet_open(&state.db, account).await?;
+    let mut tx = state.db.begin().await?;
     let row = sqlx::query(
-        "SELECT account,amount_nanos,amount_cents,session_id,status FROM console_stripe_payments WHERE id=$1",
+        "SELECT account,amount_nanos,amount_cents,session_id,status FROM console_stripe_payments WHERE id=$1 FOR UPDATE",
     )
     .bind(payment_id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| ApiError::new(404, "unknown_payment"))?;
     if row.try_get::<String, _>("account")? != account
@@ -550,15 +477,15 @@ async fn apply_paid_session(state: &State, event_id: &str, session: &Value) -> A
     {
         return Err(ApiError::new(409, "payment_mismatch"));
     }
-    sqlx::query("UPDATE console_stripe_events SET payment_id=$2 WHERE event_id=$1")
-        .bind(event_id)
-        .bind(payment_id)
-        .execute(&state.db)
-        .await?;
+    let inserted = sqlx::query("INSERT INTO console_stripe_events(event_id,payment_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
+        .bind(event_id).bind(payment_id).execute(&mut *tx).await?;
+    if inserted.rows_affected() == 0 {
+        return Ok(json!({"received":true,"duplicate":true}));
+    }
     if row.try_get::<String, _>("status")? == "credited" {
+        tx.commit().await?;
         return Ok(json!({"received":true,"outcome":"already_applied","credit_id":credit}));
     }
-    wallet_open(&state.db, account).await?;
     let receipt = state.credit_relay(json!({"account":account,"credit_id":credit,"amount":{"currency":"USD","minor_units":nanos}})).await?;
     if !matches!(
         receipt["outcome"].as_str(),
@@ -567,7 +494,8 @@ async fn apply_paid_session(state: &State, event_id: &str, session: &Value) -> A
         return Err(ApiError::new(502, "invalid_credit_receipt"));
     }
     sqlx::query("UPDATE console_stripe_payments SET status='credited',credit_id=$2,credited_at=console_now_ms() WHERE id=$1 AND status<>'credited'")
-        .bind(payment_id).bind(&credit).execute(&state.db).await?;
+        .bind(payment_id).bind(&credit).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(json!({"received":true,"outcome":receipt["outcome"],"credit_id":credit}))
 }
 
@@ -628,6 +556,22 @@ mod tests {
             assert!(parse_amount(bad).is_err(), "{bad}");
         }
         assert_eq!(amount_text(10_500_000_000), "10.50");
+    }
+
+    #[test]
+    fn checkout_returns_to_the_console() {
+        let form = checkout_form(
+            "https://example.org",
+            "u_customer",
+            "pay_123",
+            1050,
+            10_500_000_000,
+        );
+        assert!(form.contains(
+            "success_url=https%3A%2F%2Fexample.org%2Fconsole%2F%3Fpaid%3D1%26id%3Dpay_123"
+        ));
+        assert!(form.contains("cancel_url=https%3A%2F%2Fexample.org%2Fconsole%2F%3Fpaid%3D0"));
+        assert!(form.contains("unit_amount%5D=1050"));
     }
 
     #[test]
@@ -717,7 +661,30 @@ mod tests {
             .unwrap();
         let payment_id = created["payment_id"].as_str().unwrap().to_owned();
         let session_id = created["session_id"].as_str().unwrap().to_owned();
+        assert!(created["checkout_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://checkout.stripe.com/"));
+        assert!(status(&state, "u_other", &format!("id={payment_id}"))
+            .await
+            .is_err());
         let body = paid_event(&format!("evt_{payment_id}"), &payment_id, &session_id);
+        let mut wrong: Value = serde_json::from_slice(&body).unwrap();
+        for (key, value) in [
+            ("currency", json!("eur")),
+            ("amount_total", json!(1)),
+            ("client_reference_id", json!("u_other")),
+        ] {
+            let field = &mut wrong["data"]["object"][key];
+            let original = field.take();
+            *field = value;
+            let bad = serde_json::to_vec(&wrong).unwrap();
+            assert!(webhook(&state, &signed(&bad), &bad).await.is_err());
+            wrong["data"]["object"][key] = original;
+        }
+        state.port = 0;
+        assert!(webhook(&state, &signed(&body), &body).await.is_err());
+        state.port = port;
         assert_eq!(
             webhook(&state, &signed(&body), &body).await.unwrap()["outcome"],
             "applied"

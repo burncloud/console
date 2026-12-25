@@ -8,10 +8,19 @@ use dioxus::prelude::*;
 pub fn App(locale: usize, route: String) -> Element {
     let region = REGIONS.get(locale).copied().unwrap_or(REGIONS[0]);
     let st = use_signal(initial);
-    let path = route.clone();
+    let mut path = use_signal(|| route.clone());
+    let mut place = use_signal(|| locale);
+    if path() != route {
+        path.set(route.clone());
+    }
+    if place() != locale {
+        place.set(locale);
+    }
     use_effect(move || {
+        let path = path();
+        let _locale = place();
         if !cfg!(feature = "preview") {
-            crate::market::load(st, path.clone());
+            crate::market::load(st, path);
         }
     });
     let data = st.read().clone();
@@ -44,6 +53,12 @@ pub fn App(locale: usize, route: String) -> Element {
             if data.classic{{hardware(st,region,&data, false)}}
          }
         if data.modal!=Popup::None{{popup(st,region,&data,&route)}}
+        if data.modal==Popup::None {
+            dialog{id:"modal",class:"region-dialog","aria-labelledby":"modal-title",
+                div{class:"pophead",h2{id:"modal-title","{region.w.region}"}button{"aria-label":region.w.close,"×"}}
+                div{class:"popbody",{lang_list(region,&route)}}
+            }
+        }
     }
 }
 pub(super) fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {
@@ -129,6 +144,10 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
                }
            },
            canvas{id:"world","data-origin":region.position,role:"img","aria-label":region.origin()}
+           if !cfg!(target_arch = "wasm32") {
+             script{src:"/globe.js"}
+             div{class:"world-art",dangerous_inner_html:crate::globe::markup(region)}
+           }
          }
         }
         div{class:"try",

@@ -39,6 +39,7 @@ base64 = "=0.22.1"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1", "server"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+miniz_oxide = "=0.8.9"
 ring = "=0.17.14"
 rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }

@@ -244,7 +244,9 @@ fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool, base:
          div{class:"codebar",div{class:"tabs",dir:"ltr",for (i,lang) in ["cURL","Python","Node.js"].into_iter().enumerate(){
            button{"aria-pressed":(view.language==i).to_string(),onclick:move |_|st.write().language=i,"{lang}"}
          }}{copy_button(st,label.copy,label.copied,code.clone())}}
-         pre{dir:"ltr",code{"{code}"}}
+         pre{dir:"ltr","data-sample":"0",code{"{code}"}}
+         pre{dir:"ltr","data-sample":"1",hidden:true,code{{example(base,id,list,1)}}}
+         pre{dir:"ltr","data-sample":"2",hidden:true,code{{example(base,id,list,2)}}}
        }
        details{summary{"{label.response}"}div{class:"snippet",div{class:"codebar","JSON"{copy_button(st,label.copy,label.copied,reply.clone())}}pre{dir:"ltr",code{"{reply}"}}}}
     }

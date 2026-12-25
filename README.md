@@ -4,7 +4,7 @@
 
 ## 部署客户服务
 
-在新的发行目录执行下列命令。使用 Rust 1.100.0、`wasm32-unknown-unknown` 目标和 `wasm-bindgen-cli 0.2.130`。页面检查需要 Python 3 和 lxml。首次构建需要访问锁文件中的依赖。
+在新的发行目录执行下列命令。使用 Rust 1.100.0。页面由 Dioxus 生成静态 HTML，浏览器脚本不再加载 WebAssembly。页面检查需要 Python 3 和 lxml。首次构建需要访问锁文件中的依赖。
 
 ```bash
 cargo build --locked --release --bin burncloud-console

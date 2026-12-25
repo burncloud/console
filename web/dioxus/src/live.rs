@@ -1,10 +1,18 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
 mod chat;
 pub(crate) mod identity;
-mod labels;
+pub(crate) mod labels;
 mod usage;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn receipt(r: Region) -> &'static str {
+    labels::labels(r).receipt
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn charge(r: Region) -> &'static str {
+    chat::charge(r)
+}
 use crate::catalog::{dollars, Region, State, REGIONS};
-use crate::ui::{active, bridge, go, heading, icon, now};
+use crate::ui::{active, bridge, go, heading, icon, now, replace};
 use burncloud_console_web::{
     client::{Action, Client, Entry, Fault, Preference, Request},
     time::{UnixMillis, UsageWindow, UtcOffset},
@@ -19,6 +27,7 @@ struct Session {
     identity: identity::Identity,
     chat: chat::Chat,
     waiting: bool,
+    ready: bool,
     error: Option<Fault>,
     pending: Option<Change>,
     prefix: String,
@@ -116,7 +125,11 @@ async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fa
     complete(session, op, ledger).await
 }
 
-async fn complete(mut session: Signal<Session>, mut op: Request, ledger: bool) -> Result<(), Fault> {
+async fn complete(
+    mut session: Signal<Session>,
+    mut op: Request,
+    ledger: bool,
+) -> Result<(), Fault> {
     let id = op.id;
     if let Err(error) = identity::upgrade(session, &mut op).await {
         session.write().api.abort_for(id);
@@ -132,7 +145,11 @@ async fn complete(mut session: Signal<Session>, mut op: Request, ledger: bool) -
     }
     if let Some(url) = session.write().api.take_checkout() {
         #[cfg(target_arch = "wasm32")]
-        if let Some(window) = web_sys::window() { let _ = window.location().set_href(&url); }
+        web_sys::window()
+            .ok_or(Fault::Protocol)?
+            .location()
+            .set_href(&url)
+            .map_err(|_| Fault::Protocol)?;
         #[cfg(not(target_arch = "wasm32"))]
         let _ = url;
     }
@@ -145,14 +162,58 @@ async fn complete(mut session: Signal<Session>, mut op: Request, ledger: bool) -
 }
 
 fn start_top_up(mut session: Signal<Session>, amount: String) {
-    { let mut data = session.write(); if data.waiting { return; } data.waiting = true; data.error = None; }
+    {
+        let mut data = session.write();
+        if data.waiting {
+            return;
+        }
+        data.waiting = true;
+        data.error = None;
+    }
     spawn(async move {
         let started = session.write().api.top_up(&amount);
-        let result = match started { Ok(op) => complete(session, op, false).await, Err(fault) => Err(fault) };
+        let result = match started {
+            Ok(op) => complete(session, op, false).await,
+            Err(fault) => Err(fault),
+        };
         let mut data = session.write();
         data.waiting = false;
-        if let Err(fault) = result { data.error = Some(fault); }
+        if let Err(fault) = result {
+            data.error = Some(fault);
+        }
     });
+}
+
+fn mark_auth(state: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(root) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.document_element())
+    {
+        let _ = root.set_attribute("data-auth", state);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = state;
+}
+
+async fn signed_in() -> bool {
+    let mut api = Client::default();
+    let Ok(request) = api.request(Action::Session) else {
+        return false;
+    };
+    let Some((status, body)) = send(request).await else {
+        return false;
+    };
+    api.receive(status, &body).is_ok() && api.username().is_some()
+}
+
+fn enter_console(r: Region) {
+    mark_auth("in");
+    if crate::market::query("model").is_some() {
+        crate::ui::replace_path(&resume(r, "console/play"));
+    } else {
+        replace(r, "console");
+    }
 }
 
 fn start(
@@ -176,20 +237,37 @@ fn start(
     spawn(async move {
         for action in actions {
             if let Err(fault) = transact(session, action).await {
+                if next == Some("console") && signed_in().await {
+                    enter_console(r);
+                    return;
+                }
                 let mut data = session.write();
                 data.waiting = false;
+                data.ready = true;
                 data.error = Some(fault);
+                mark_auth(if data.api.username().is_some() {
+                    "in"
+                } else {
+                    "out"
+                });
                 return;
             }
         }
         if let Some(dest) = next {
-            if dest == "console" && crate::market::query("model").is_some() {
-                bridge("go", &resume(r, "console/play"));
+            if dest == "console" {
+                enter_console(r);
             } else {
                 go(r, dest);
             }
         }
-        session.write().waiting = false;
+        let mut data = session.write();
+        data.waiting = false;
+        data.ready = true;
+        if data.api.username().is_some() {
+            mark_auth("in");
+        } else if next.is_none() {
+            mark_auth("out");
+        }
     });
 }
 
@@ -229,11 +307,35 @@ fn load(mut session: Signal<Session>, r: Region, slug: &str) {
 pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     let r = REGIONS[locale];
     let label = r.w;
-    let session = use_signal(Session::default);
-    let path = route.clone();
+    let mut session = use_signal(|| {
+        let mut data = Session::default();
+        if cfg!(target_arch = "wasm32") && matches!(route.as_str(), "login" | "register") {
+            data.waiting = true;
+        }
+        data
+    });
+    let mut path = use_signal(|| route.clone());
+    let mut place = use_signal(|| locale);
+    if path() != route {
+        path.set(route.clone());
+    }
+    if place() != locale {
+        place.set(locale);
+    }
     use_effect(move || {
+        let path = path();
+        let r = REGIONS[place()];
         if path.starts_with("console") {
+            mark_auth("pending");
             load(session, r, &path);
+        } else if matches!(path.as_str(), "login" | "register") {
+            spawn(async move {
+                if signed_in().await {
+                    enter_console(r);
+                    return;
+                }
+                session.write().waiting = false;
+            });
         }
     });
     let mut site = st;
@@ -245,28 +347,38 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     });
     let state = session.read();
     let login = matches!(route.as_str(), "login" | "register");
-    let prompt = match state.error {
-        Some(Fault::Unauthorized | Fault::Invalid) if login => label.sign_error,
-        Some(Fault::Unauthorized) => label.signin,
-        Some(Fault::RateLimited) => label.retry,
-        Some(_) => label.api_error,
-        None if state.waiting => "…",
-        None => "",
-    };
+    let prompt = notice(state.error, state.waiting, &route, r);
     if login {
-        return auth(session, r, &st.read(), route == "register", prompt);
+        return auth(
+            session,
+            r,
+            &st.read(),
+            route == "register",
+            prompt,
+            state.error.is_some(),
+        );
     }
-    let Some(user) = state.api.username() else {
-        return rsx! {section{class:"page signed-out",
+    if cfg!(target_arch = "wasm32") && !state.ready {
+        return rsx! {section{class:"page signed-out pending",
           {icon("profile","new-only")}
           {heading(label.console,"CONTROL ROOM")}
-          p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
-          div{class:"actions",
-           a{class:"primary",href:resume(r,"login"),"{label.login}"}
-           a{class:"outline",href:resume(r,"register"),"{label.register}"}
-          }
-          a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
+          p{role:"status","…"}
         }};
+    }
+    let Some(user) = state.api.username() else {
+        return rsx! {
+          section{class:"page signed-out",
+            {icon("profile","new-only")}
+            {heading(label.console,"CONTROL ROOM")}
+            p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
+            div{class:"actions",
+             a{class:"primary",href:resume(r,"login"),"{label.login}"}
+             a{class:"outline",href:resume(r,"register"),"{label.register}"}
+            }
+            a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
+          }
+          {console_shell(r, &route)}
+        };
     };
     let body = match route.as_str() {
         "console/keys" => keys(session, r, &state),
@@ -294,6 +406,20 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
     }
 }
 
+fn notice(error: Option<Fault>, waiting: bool, route: &str, region: Region) -> &'static str {
+    let words = region.w;
+    let login = matches!(route, "login" | "register");
+    match error {
+        Some(Fault::Http(409)) if route == "register" => labels::username_taken(region),
+        Some(Fault::Unauthorized | Fault::Invalid) if login => words.sign_error,
+        Some(Fault::Unauthorized) => words.signin,
+        Some(Fault::RateLimited) => words.retry,
+        Some(_) => words.api_error,
+        None if waiting => "…",
+        None => "",
+    }
+}
+
 fn resume(r: Region, dest: &str) -> String {
     if let Some(id) = crate::market::query("model") {
         crate::market::link(r, dest, &id)
@@ -302,7 +428,14 @@ fn resume(r: Region, dest: &str) -> String {
     }
 }
 
-fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt: &str) -> Element {
+fn auth(
+    session: Signal<Session>,
+    r: Region,
+    view: &State,
+    signup: bool,
+    prompt: &str,
+    error: bool,
+) -> Element {
     let label = r.w;
     let image = if !view.classic {
         "/console-glass.svg"
@@ -332,7 +465,7 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
         "ar" => "بايت",
         _ => "bytes",
     };
-    let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
+    let disabled = session.read().waiting;
     let submit = move || {
         if session.read().waiting {
             return;
@@ -353,15 +486,15 @@ fn auth(session: Signal<Session>, r: Region, view: &State, signup: bool, prompt:
        div{class:"auth-panel",
         div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
-        div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
+        form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
           label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"{label.username}"}
             if signup{small{class:"field-help",dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
           }
           label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"{label.password}"}
             if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
           }
-          div{id:"hint",role:"status","{prompt}"}
-          button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
+          div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
+          button{r#type:"submit",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
        }
       }
@@ -372,6 +505,61 @@ fn signed(amount: i64) -> String {
     let sign = if amount < 0 { "−" } else { "" };
     format!("{sign}{}", dollars(amount.unsigned_abs()))
 }
+async fn credited(id: &str) -> bool {
+    if id.len() != 36
+        || !id
+            .strip_prefix("pay_")
+            .is_some_and(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return false;
+    }
+    let request = Request {
+        id: 0,
+        method: "GET",
+        path: format!("/console/v1/payments?id={id}"),
+        csrf: None,
+        body: None,
+    };
+    let Some((200, body)) = send(request).await else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&body)
+        .is_ok_and(|v| v["payment_id"] == id && v["status"] == "credited")
+}
+
+#[component]
+fn TopUp(session: Signal<Session>, zh: bool) -> Element {
+    let paid = crate::market::query("paid");
+    let confirmed = use_resource(|| async {
+        if crate::market::query("paid").as_deref() == Some("1") {
+            return credited(&crate::market::query("id").unwrap_or_default()).await;
+        }
+        false
+    });
+    let waiting = session.read().waiting;
+    rsx! {
+        match paid.as_deref() {
+            Some("0") => rsx!{p{class:"banner",role:"status",if zh{"已取消 Stripe 支付。"}else{"Stripe Checkout canceled."}}},
+            Some("1") => rsx!{p{class:"banner",role:"status",
+                if confirmed() == Some(true) { if zh{"充值已到账。"}else{"Wallet credited."} }
+                else if zh{"充值尚未确认，请稍后刷新。"}else{"Top-up not yet confirmed. Reload to check again."}
+            }},
+            _ => rsx!{},
+        }
+        form{id:"topup",onsubmit:move |ev|{
+            ev.prevent_default();
+            if let Some(amount) = ev.values().get("amount") { start_top_up(session, amount.as_value()); }
+        },
+          label{if zh{"充值 USD"}else{"Top up USD"}
+            input{name:"amount",dir:"ltr",inputmode:"decimal",required:true,placeholder:"10.00",disabled:waiting}
+          }
+          button{r#type:"submit",class:"primary",disabled:waiting,
+            if zh{"前往 Stripe 支付"}else{"Pay with Stripe"}
+          }
+        }
+    }
+}
+
 fn statement(session: Signal<Session>, r: Region, state: &Session, overview: bool) -> Element {
     let label = r.w;
     let api = &state.api;
@@ -388,17 +576,7 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
            div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
         }
       }
-      if overview {
-        form{id:"topup",
-          label{if r.code.starts_with("zh"){"充值 USD"}else{"Top up USD"}
-            input{id:"topup-amount",name:"amount",dir:"ltr",inputmode:"decimal",placeholder:"10.00",disabled:state.waiting}
-          }
-          button{r#type:"button",class:"primary",disabled:state.waiting,
-            onclick:move |_|{ let amount = crate::ui::value("topup-amount"); if !amount.is_empty() { start_top_up(session, amount); } },
-            if r.code.starts_with("zh"){"前往 Stripe 支付"}else{"Pay with Stripe"}
-          }
-        }
-      }
+      if overview { TopUp { session, zh: r.code.starts_with("zh") } }
       if let Some(u)=usage{
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
@@ -559,9 +737,76 @@ fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Ele
       }
     }
 }
+fn console_shell(r: Region, route: &str) -> Element {
+    let label = r.w;
+    rsx! {
+      section{id:"console-app",class:"page",hidden:true,
+        div{class:"heading",h2{"{label.console}"}}
+        div{class:"banner",
+          bdi{class:"customer-name",id:"console-user"}span{role:"status"}
+          button{class:"link",id:"logout",r#type:"button","{label.logout}"}
+        }
+        div{class:"pane",
+          nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
+            a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
+          }}
+          div{class:"dash","data-view":route.to_string(),id:"dash",
+            if route=="console/keys" {
+              div{class:"table-head",h2{"{label.keys}"}button{class:"primary",id:"create-key",r#type:"button","{label.create_key}"}}
+              div{id:"key-list"}div{id:"key-confirm",class:"prompt",hidden:true}div{id:"key-pager",class:"actions",dir:"ltr"}
+            } else if route=="console/profile" {
+              h2{"{label.settings}"}
+              div{class:"model-id account-id",code{id:"console-account",dir:"ltr"}}
+              h2{"{label.priority}"}
+              p{class:"subtext","{label.routing_help}"}
+              div{class:"tabs preferences",id:"pref-list","data-cheap":r.plan(0),"data-stable":r.plan(1),"data-quality":r.plan(2)}
+            } else if route=="console/play" {
+              div{class:"table-head",h2{"{label.play}"}bdi{id:"play-funds"}}
+              div{class:"table-head",label{"{label.model}"}div{id:"play-model"}}
+              div{class:"table-head",label{r#for:"play-key","{label.key_label}"}a{class:"link",href:r.href("console/keys"),"{label.keys} →"}}
+              input{r#type:"password",id:"play-key",dir:"ltr",autocomplete:"off",maxlength:97,style:"width:100%",placeholder:"{label.key_label}"}
+              div{class:"table-head",label{r#for:"play-prompt","{label.message}"}}
+              textarea{id:"play-prompt",dir:"auto",rows:"4",maxlength:8192,placeholder:"{label.prompt_hint}"}
+              div{class:"actions",label{input{id:"billable",r#type:"checkbox"}" "{chat::charge(r)}}}
+              div{class:"actions",button{class:"primary",id:"play-send",r#type:"button","{label.send}"}a{href:r.href("console/usage"),class:"link","{label.usage}"}}
+              p{id:"play-status",role:"status"}
+              pre{id:"play-answer",dir:"auto",style:"white-space:pre-wrap;overflow-wrap:anywhere"}
+            } else {
+              div{class:"table-head usage-head",h2{if route=="console"{"{label.overview}"}else{"{label.usage}"}}}
+              div{class:"stats",
+                div{small{"{label.funds}"}b{id:"stat-funds",dir:"ltr","—"}}
+                div{small{"{label.held}"}b{id:"stat-held",dir:"ltr","—"}}
+                div{small{"{label.spend}"}b{id:"stat-spend",dir:"ltr","—"}}
+              }
+              div{class:"records",id:"ledger"}div{id:"ledger-pager",class:"actions",dir:"ltr"}
+            }
+            a{class:"link refresh-view",href:r.href(route),"{label.refresh}"}
+          }
+        }
+      }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn top_up_is_only_on_the_overview() {
+        #[component]
+        fn Statement(overview: bool, zh: bool) -> Element {
+            let session = use_signal(Session::default);
+            let r = REGIONS
+                .iter()
+                .find(|r| r.code == if zh { "zh-cn" } else { "en" })
+                .unwrap();
+            let state = session.read();
+            statement(session, *r, &state, overview)
+        }
+        let render = |overview, zh| dioxus_ssr::render_element(rsx! { Statement { overview, zh } });
+        assert!(render(true, false).contains("Top up USD"));
+        assert!(render(true, true).contains("充值 USD"));
+        assert!(!render(false, false).contains("topup"));
+    }
+
     #[test]
     fn preferences_are_confined_to_settings() {
         #[component]
@@ -588,5 +833,186 @@ mod tests {
     fn display_negative_balance_without_rounding() {
         assert_eq!(signed(-1), "−$0.000000001");
         assert_eq!(signed(i64::MIN), "−$9223372036.854775808");
+    }
+    #[test]
+    fn signed_out_console_keeps_login_links_for_visitors_without_script() {
+        #[component]
+        fn ConsolePage(locale: usize) -> Element {
+            let st = use_signal(State::default);
+            rsx! { Live { locale, route: "console".to_string(), st } }
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        let html = dioxus_ssr::render_element(rsx! { ConsolePage { locale: zh } });
+        assert!(html.contains("page signed-out"));
+        assert!(!html.contains("signed-out pending"));
+        assert!(html.contains("href=\"/zh-cn/login/\""));
+        assert!(html.contains("href=\"/zh-cn/register/\""));
+        let css = include_str!("layout.rs");
+        assert!(css.contains(".signed-out .actions"));
+        let publish = include_str!("publish.rs");
+        assert!(!publish.contains("data-auth=\\\"pending\\\""));
+        assert!(publish.contains("r.href(\"login\")"));
+    }
+    #[test]
+    fn login_and_register_resume_an_existing_customer_session() {
+        let source = include_str!("live.rs");
+        assert!(source.contains("if signed_in().await"));
+        assert!(source.contains("enter_console(r)"));
+        assert!(source.contains("Action::Session"));
+        let mut client = Client::default();
+        let request = client.request(Action::Session).unwrap();
+        assert_eq!(request.path, "/console/v1/session");
+        assert!(request.csrf.is_none());
+        let body = serde_json::json!({
+            "role":"customer",
+            "username":"abc",
+            "account":"u_12345678abcdef0012345678abcdef00",
+            "csrf":"X".repeat(43)
+        })
+        .to_string();
+        client.receive(200, &body).unwrap();
+        assert_eq!(client.username(), Some("abc"));
+        let mut denied = Client::default();
+        denied.request(Action::Session).unwrap();
+        assert_eq!(
+            denied.receive(401, r#"{"error":"unauthorized"}"#),
+            Err(Fault::Unauthorized)
+        );
+        assert!(denied.username().is_none());
+        let mut login = Client::default();
+        login
+            .request(Action::Login {
+                username: "abc".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        login.receive(200, &body).unwrap();
+        assert!(matches!(
+            login.request(Action::Login {
+                username: "abc".into(),
+                password: "hello-world".into(),
+            }),
+            Err(Fault::Invalid)
+        ));
+    }
+    #[test]
+    fn register_conflict_tells_the_user_the_username_is_taken() {
+        let mut client = Client::default();
+        let request = client
+            .request(Action::Register {
+                username: "burncloud".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            client.receive(409, r#"{"error":"registration_conflict"}"#),
+            Err(Fault::Http(409))
+        );
+        assert_eq!(request.path, "/console/v1/register");
+        let mut taken_client = Client::default();
+        taken_client
+            .request(Action::Register {
+                username: "burncloud".into(),
+                password: "hello-world".into(),
+            })
+            .unwrap();
+        assert_eq!(
+            taken_client.receive(409, r#"{"error":"username_taken"}"#),
+            Err(Fault::Http(409))
+        );
+        let messages = REGIONS
+            .iter()
+            .map(|&region| labels::username_taken(region))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(messages.len(), REGIONS.len());
+        for &region in REGIONS {
+            let taken = notice(Some(Fault::Http(409)), false, "register", region);
+            assert_eq!(taken, labels::username_taken(region));
+            assert_ne!(taken, region.w.api_error);
+            assert_ne!(taken.trim(), "");
+            assert_eq!(
+                notice(Some(Fault::Http(409)), false, "login", region),
+                region.w.api_error
+            );
+            assert_eq!(
+                notice(Some(Fault::Http(503)), false, "register", region),
+                region.w.api_error
+            );
+            assert_eq!(
+                notice(Some(Fault::Unauthorized), false, "register", region),
+                region.w.sign_error
+            );
+            assert_eq!(
+                notice(Some(Fault::RateLimited), false, "register", region),
+                region.w.retry
+            );
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        assert_eq!(
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[zh]),
+            "该用户名已被注册。请换一个用户名，或直接登录。"
+        );
+        assert_eq!(
+            REGIONS[zh].w.api_error,
+            "请求未确认。请先刷新核对结果，再决定是否重试。"
+        );
+        let en = REGIONS
+            .iter()
+            .position(|region| region.code == "en")
+            .expect("en locale");
+        assert_eq!(
+            notice(Some(Fault::Http(409)), false, "register", REGIONS[en]),
+            "This username is already registered. Choose another username or sign in."
+        );
+        assert_eq!(
+            REGIONS[en].w.api_error,
+            "Request not confirmed. Refresh to check the result before trying again."
+        );
+    }
+    #[test]
+    fn register_conflict_prompt_is_a_visible_alert() {
+        #[component]
+        fn AuthPrompt(locale: usize, signup: bool) -> Element {
+            let session = use_signal(Session::default);
+            let region = REGIONS[locale];
+            let prompt = notice(
+                Some(Fault::Http(409)),
+                false,
+                if signup { "register" } else { "login" },
+                region,
+            );
+            auth(session, region, &State::default(), signup, prompt, true)
+        }
+        let zh = REGIONS
+            .iter()
+            .position(|region| region.code == "zh-cn")
+            .expect("zh-cn locale");
+        let en = REGIONS
+            .iter()
+            .position(|region| region.code == "en")
+            .expect("en locale");
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: true } });
+        assert!(html.contains("该用户名已被注册。请换一个用户名，或直接登录。"));
+        assert!(html.contains("auth-error"));
+        assert!(html.contains("role=\"alert\""));
+        assert!(!html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: en, signup: true } });
+        assert!(html
+            .contains("This username is already registered. Choose another username or sign in."));
+        assert!(html.contains("auth-error"));
+        assert!(!html
+            .contains("Request not confirmed. Refresh to check the result before trying again."));
+        let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: false } });
+        assert!(html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
+        assert!(!html.contains("auth-error"));
+        let css = include_str!("layout.rs");
+        assert!(css.contains("#hint.auth-error"));
+        assert!(css.contains("color:#ffb4a8"));
     }
 }

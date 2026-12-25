@@ -190,7 +190,7 @@ fn document(index: usize, p: &str) -> Element {
         p.split('/').next().unwrap_or_default()
     };
 
-    let script_policy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
+    let script_policy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'";
     let data = description(r, p).1;
     rsx! {
          head{
@@ -207,6 +207,17 @@ fn document(index: usize, p: &str) -> Element {
          }
          body{"data-page":section,
             div{id:"main","data-region":index.to_string(),"data-route":p,
+               "data-available":r.w.available,"data-reload":r.w.reload,"data-empty":r.w.empty,
+               "data-signin":r.w.sign_error,"data-taken":crate::live::labels::username_taken(r),
+               "data-error":r.w.api_error,"data-retry":r.w.retry,"data-login":r.w.login,
+               "data-register":r.w.register,"data-logout":r.w.logout,"data-copy":r.w.copy,
+               "data-copied":r.w.copied,"data-trial":r.w.trial,"data-estimate":r.w.estimate,
+               "data-uncached":r.w.uncached,"data-cached":r.w.cached,"data-output":r.w.output,
+               "data-model":r.w.model,"data-rate":r.w.rate,"data-disclaimer":r.w.disclaimer,
+               "data-funds":r.w.funds,"data-held":r.w.held,"data-spend":r.w.spend,
+               "data-create":r.w.create_key,"data-key":r.w.key_label,"data-message":r.w.message,
+               "data-send":r.w.send,"data-refresh":r.w.refresh,"data-pricing":r.w.pricing,
+               "data-settings":r.w.settings,"data-charge":crate::live::charge(r),"data-enabled":r.w.enabled,"data-disabled":r.w.disabled,"data-revoked":r.w.revoked,"data-disable":r.w.disable,"data-revoke":r.w.revoke,"data-confirm":r.w.confirm,"data-close":r.w.close,"data-receipt":crate::live::receipt(r),
                if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }
@@ -214,6 +225,12 @@ fn document(index: usize, p: &str) -> Element {
               div{class:"no-script",
                 p{"{data}"}
                 nav{for (slug,name) in r.navigation(){a{href:r.href(slug),"{name}"}}}
+                if section=="console" && !cfg!(feature="preview"){
+                  nav{
+                    a{href:r.href("login"),"{r.w.login}"}
+                    a{href:r.href("register"),"{r.w.register}"}
+                  }
+                }
                 nav{for l in REGIONS{a{href:l.href(p),lang:l.tag,hreflang:l.tag,"{l.name}"}}}
               }
             }
@@ -265,6 +282,12 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
             fs::copy(file.path(), out.join(file.file_name()))?;
         }
     }
+    fs::write(out.join("start.js"), crate::site::SCRIPT)?;
+    let coasts = fs::read_to_string(root.join("src/globe/coasts.json"))?;
+    fs::write(
+        out.join("globe.js"),
+        format!("const COASTS={coasts};\n{}", crate::globe::PAINT),
+    )?;
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
     let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
@@ -372,5 +395,56 @@ mod tests {
                 assert!(!html.contains(marker), "{slug} {marker}");
             }
         }
+    }
+
+    #[test]
+    fn empty_models_and_pricing_keep_a_single_status() {
+        if !cfg!(feature = "preview") {
+            for slug in ["models", "pricing"] {
+                let html = dioxus_ssr::render_element(document(1, slug));
+                assert!(html.contains("id=\"catalog-page\""), "{slug}");
+                assert!(html.contains(REGIONS[1].w.available), "{slug}");
+                assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
+                assert!(
+                    !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),
+                    "{slug}"
+                );
+                if slug == "pricing" {
+                    assert!(
+                        html.contains("estimator quote")
+                            && html.contains(&format!("<h1>{}</h1>", REGIONS[1].w.pricing))
+                            && html.contains(&format!("<h2>{}</h2>", REGIONS[1].w.rate)),
+                        "{slug}"
+                    );
+                }
+            }
+        }
+        let script = crate::site::SCRIPT;
+        assert!(script.contains("/pkg/burn.js"));
+        assert!(script.contains("navigate("));
+        assert!(script.contains("pushState"));
+    }
+
+    #[test]
+    fn homepage_includes_the_svg_globe_on_first_paint() {
+        let html = dioxus_ssr::render_element(document(1, ""));
+        assert!(html.contains("id=\"globe\"") && html.contains("hero-wave"));
+        assert!(html.contains("world-svg"));
+        assert!(html.contains("canvas"));
+        assert!(html.contains("id=\"world\""));
+        assert!(html.contains("/globe.js"));
+        assert!(html.contains("/start.js"));
+        assert!(html.contains("BurnCloud"));
+        assert!(!html.contains("/pkg/"));
+    }
+
+    #[test]
+    fn console_noscript_keeps_login_and_register_links() {
+        if cfg!(feature = "preview") {
+            return;
+        }
+        let html = dioxus_ssr::render_element(document(1, "console"));
+        assert!(html.contains("href=\"/zh-cn/login/\""));
+        assert!(html.contains("href=\"/zh-cn/register/\""));
     }
 }

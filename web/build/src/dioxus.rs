@@ -1,4 +1,4 @@
-//! Assemble the customer Dioxus site. Keep the two release modes in distinct directories.
+//! Assemble the customer Dioxus site as static HTML. The browser script is written by the renderer.
 use std::{env, ffi::OsString, fs, io, path::Path, process::Command};
 
 pub(super) fn publish(
@@ -13,13 +13,6 @@ pub(super) fn publish(
             "move the previous {} before rebuilding",
             destination.display()
         )));
-    }
-    let version = execute(
-        Command::new("wasm-bindgen").arg("--version"),
-        "wasm-bindgen CLI is required",
-    )?;
-    if String::from_utf8_lossy(&version).trim() != "wasm-bindgen 0.2.130" {
-        return Err(io::Error::other("expected wasm-bindgen 0.2.130"));
     }
     let target = env::var_os("CARGO_TARGET_DIR").map_or_else(
         || dir.join("target"),
@@ -41,6 +34,13 @@ pub(super) fn publish(
         }
         cmd
     };
+    let version = execute(
+        Command::new("wasm-bindgen").arg("--version"),
+        "wasm-bindgen CLI is required",
+    )?;
+    if String::from_utf8_lossy(&version).trim() != "wasm-bindgen 0.2.130" {
+        return Err(io::Error::other("expected wasm-bindgen 0.2.130"));
+    }
     execute(
         command("build").args([
             "--release",
@@ -78,6 +78,8 @@ pub(super) fn publish(
             "register/index.html",
             "zh-cn/index.html",
             "sitemap.xml",
+            "start.js",
+            "preferences.js",
             "pkg/burn.js",
             "pkg/burn_bg.wasm",
         ] {

@@ -50,8 +50,26 @@ fn alias_target(path: &str, search: &str, hash: &str) -> Option<String> {
     .then(|| format!("{path}{search}{hash}"))
 }
 #[cfg(target_arch = "wasm32")]
+thread_local! {
+    static PLACE: std::cell::RefCell<Option<(Signal<usize>, Signal<String>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Switch the mounted page without loading WebAssembly again.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn navigate(locale: usize, route: String) {
+    PLACE.with(|slot| {
+        if let Some((mut current_locale, mut current_route)) = *slot.borrow() {
+            current_locale.set(locale.min(crate::catalog::REGIONS.len().saturating_sub(1)));
+            current_route.set(route);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
 fn browser() -> Element {
-    let (locale, route) = use_hook(|| {
+    let (start_locale, start_route) = use_hook(|| {
         let mut locale = 0;
         let mut route = String::new();
         if let Some(main) = web_sys::window()
@@ -67,11 +85,16 @@ fn browser() -> Element {
         }
         (locale, route)
     });
-    use_hook(move || shortcuts(crate::catalog::REGIONS[locale]));
-    if route == "ops" && !cfg!(feature = "preview") {
-        return rsx! {crate::operator::Desk{locale}};
+    let locale = use_signal(|| start_locale);
+    let route = use_signal(|| start_route);
+    use_hook(move || {
+        PLACE.with(|slot| *slot.borrow_mut() = Some((locale, route)));
+        shortcuts(crate::catalog::REGIONS[locale()]);
+    });
+    if route() == "ops" && !cfg!(feature = "preview") {
+        return rsx! {crate::operator::Desk{locale: locale()}};
     }
-    rsx! {crate::screen::App{locale,route}}
+    rsx! {crate::screen::App{locale: locale(), route: route()}}
 }
 pub fn amber() -> bool {
     crate::market::query("theme").as_deref() == Some("amber")
@@ -232,6 +255,20 @@ fn copy(mut st: Signal<State>, label: &'static str, content: String) {
 pub fn go(r: Region, slug: &str) {
     bridge("go", &r.href(slug));
 }
+pub fn replace_path(path: &str) {
+    if !(path.starts_with('/') && !path.starts_with("//") && !path.contains('\\')) {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().replace(path);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    bridge("go", path);
+}
+pub fn replace(r: Region, slug: &str) {
+    replace_path(&r.href(slug));
+}
 pub fn execute(st: &mut State, r: Region) {
     let cmd = st.command.clone();
     let mut args = cmd.split_whitespace();
@@ -368,17 +405,6 @@ pub fn credentials() -> Option<(String, String)> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn credentials() -> Option<(String, String)> {
     None
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn value(id: &str) -> String {
-    use wasm_bindgen::JsCast;
-    web_sys::window().and_then(|w| w.document()).and_then(|doc| doc.get_element_by_id(id))
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()).map(|input| input.value()).unwrap_or_default()
-}
-#[cfg(not(target_arch = "wasm32"))]
-pub fn value(_id: &str) -> String {
-    String::new()
 }
 
 #[cfg(test)]

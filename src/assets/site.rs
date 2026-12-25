@@ -1,9 +1,9 @@
 //! Read the live Dioxus distribution once. No request path reaches the filesystem.
-use super::{invalid, Bytes, HeaderValue, Response};
+use super::{invalid, pack, serve, strip, HeaderMap, HeaderValue, Packed, Response};
 use std::{collections::BTreeMap, fs, io, io::Read, path::Path};
 
-const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
-type Files = BTreeMap<String, (&'static str, Bytes)>;
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'";
+type Files = BTreeMap<String, Packed>;
 
 #[derive(Default, Clone)]
 pub(super) struct Site(Files);
@@ -33,7 +33,9 @@ fn kind(name: &str) -> Option<&'static str> {
             Some("text/javascript; charset=utf-8")
         }
         "pkg/burn_bg.wasm" => Some("application/wasm"),
-        "pkg/burn.js" | "start.js" | "preferences.js" => Some("text/javascript; charset=utf-8"),
+        "pkg/burn.js" | "start.js" | "preferences.js" | "globe.js" => {
+            Some("text/javascript; charset=utf-8")
+        }
         "sitemap.xml" => Some("application/xml; charset=utf-8"),
         "robots.txt" | "llms.txt" | "brand-credits.txt" | "display-licenses.txt" | "OFL.txt" => {
             Some("text/plain; charset=utf-8")
@@ -97,6 +99,9 @@ fn load_files(
         {
             return Err(invalid());
         }
+        if mime == "application/wasm" {
+            buf = strip::strip_debug(&buf).ok_or_else(invalid)?;
+        }
         if mime.starts_with("text/html")
             || matches!(name.as_str(), "sitemap.xml" | "llms.txt" | "robots.txt")
         {
@@ -115,7 +120,7 @@ fn load_files(
         }
         let bytes = u64::try_from(buf.len()).map_err(|_| invalid())?;
         *remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
-        files.insert(format!("/{name}"), (mime, buf.into()));
+        files.insert(format!("/{name}"), pack(mime, buf));
     }
     Ok(())
 }
@@ -147,6 +152,7 @@ impl Site {
             "/pricing/index.html",
             "/start.js",
             "/preferences.js",
+            "/globe.js",
             "/pkg/burn.js",
             "/pkg/burn_bg.wasm",
             "/world.css",
@@ -161,7 +167,7 @@ impl Site {
         Ok(Self(files))
     }
 
-    pub(super) fn get(&self, path: &str, ops: bool) -> Option<Response> {
+    pub(super) fn get(&self, path: &str, ops: bool, headers: &HeaderMap) -> Option<Response> {
         if !path.starts_with('/')
             || path.contains("//")
             || path.len() > 256
@@ -177,23 +183,21 @@ impl Site {
         if path.ends_with("/ops.html") || (operator && !ops) {
             return None;
         }
-        let (mime, bytes) = if ops && operator {
+        let file = if ops && operator {
             self.0.get(&format!("{clean}.html"))?
         } else {
             let entry = self.0.get(path).or_else(|| self.0.get(&index))?;
             if ops
-                && (entry.0.starts_with("text/html")
-                    || entry.0.starts_with("text/plain")
-                    || entry.0.starts_with("application/xml"))
+                && (entry.mime.starts_with("text/html")
+                    || entry.mime.starts_with("text/plain")
+                    || entry.mime.starts_with("application/xml"))
             {
                 return None;
             }
             entry
         };
-        let mut res = Response::new(bytes.clone().into());
-        res.headers_mut()
-            .insert("content-type", HeaderValue::from_static(mime));
-        if mime.starts_with("text/html") {
+        let mut res = serve(file, headers, !ops);
+        if file.mime.starts_with("text/html") {
             res.headers_mut()
                 .insert("content-security-policy", HeaderValue::from_static(POLICY));
             res.headers_mut()
@@ -206,6 +210,7 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{body::Bytes, http::StatusCode};
     #[test]
     fn customize_public_urls_at_startup() {
         let root = std::env::temp_dir().join(format!("bc-origins-{}", std::process::id()));
@@ -222,10 +227,10 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
         let expected = format!("{site}/v1 {site}/zh-cn/ https://www.burncloud.com.example/");
         for name in pages {
-            assert_eq!(files[&format!("/{name}")].1, expected.as_bytes());
+            assert_eq!(files[&format!("/{name}")].raw, expected.as_bytes());
         }
-        assert_eq!(files["/start.js"].1, sample);
-        assert_eq!(files["/brand-credits.txt"].1, sample);
+        assert_eq!(files["/start.js"].raw, sample);
+        assert_eq!(files["/brand-credits.txt"].raw, sample);
         assert_eq!(
             usize::try_from(budget).unwrap() + expected.len() * 4 + sample.len() * 2,
             5000
@@ -242,11 +247,26 @@ mod tests {
             "world/hidden.woff",
             "credentials.json",
             "pkg/other.js",
+            "pkg/snippets/other/inline0.js",
+            "pkg/snippets/dioxus-web/inline0.wasm",
             "config.toml",
         ] {
             assert!(kind(blocked).is_none());
         }
+        assert_eq!(kind("globe.js"), Some("text/javascript; charset=utf-8"));
+        assert_eq!(kind("pkg/burn.js"), Some("text/javascript; charset=utf-8"));
+        assert_eq!(kind("pkg/burn_bg.wasm"), Some("application/wasm"));
+        assert_eq!(
+            kind("pkg/snippets/dioxus-interpreter-js-abc123/inline0.js"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert_eq!(
+            kind("pkg/snippets/dioxus-interpreter-js-abc123/src/js/common.js"),
+            Some("text/javascript; charset=utf-8")
+        );
+        assert!(POLICY.contains("'wasm-unsafe-eval'"));
         let mut site = Site::default();
+        let headers = HeaderMap::new();
         for key in [
             "/index.html",
             "/zh-cn/console/play/index.html",
@@ -254,19 +274,20 @@ mod tests {
             "/console/v1/session/index.html",
         ] {
             site.0
-                .insert(key.into(), ("text/html; charset=utf-8", Bytes::new()));
+                .insert(key.into(), pack("text/html; charset=utf-8", Bytes::new()));
         }
         site.0.insert(
             "/ops.html".into(),
-            ("text/html; charset=utf-8", Bytes::new()),
+            pack("text/html; charset=utf-8", Bytes::new()),
         );
-        assert!(site.get("/ops/", true).is_some());
-        assert!(site.get("/ops.html", false).is_none());
-        assert!(site.get("/ops.html", true).is_none());
-        assert!(site.get("/", true).is_none());
+        assert!(site.get("/ops/", true, &headers).is_some());
+        assert!(site.get("/ops.html", false, &headers).is_none());
+        assert!(site.get("/ops.html", true, &headers).is_none());
+        assert!(site.get("/", true, &headers).is_none());
         for p in ["/", "/zh-cn/console/play", "/zh-cn/console/play/"] {
-            let reply = site.get(p, false).unwrap();
+            let reply = site.get(p, false, &headers).unwrap();
             assert_eq!(reply.headers()["referrer-policy"], "same-origin");
+            assert_eq!(reply.headers()["cache-control"], "public, no-cache");
         }
         for p in [
             "/ops/",
@@ -275,7 +296,138 @@ mod tests {
             "/../",
             "/pkg/other.js",
         ] {
-            assert!(site.get(p, false).is_none());
+            assert!(site.get(p, false, &headers).is_none());
         }
+        let ops = site.get("/ops/", true, &headers).unwrap();
+        assert!(ops.headers().get("cache-control").is_none());
+        assert!(ops.headers().get("etag").is_none());
+    }
+
+    fn leb(out: &mut Vec<u8>, mut value: usize) {
+        loop {
+            let mut byte = u8::try_from(value & 0x7f).unwrap();
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if value == 0 {
+                break;
+            }
+        }
+    }
+
+    fn wasm_with_name() -> Vec<u8> {
+        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
+        for (name, payload) in [("name", vec![7; 400]), ("keep", vec![9; 400])] {
+            let mut body = Vec::new();
+            leb(&mut body, name.len());
+            body.extend_from_slice(name.as_bytes());
+            body.extend_from_slice(&payload);
+            wasm.push(0);
+            leb(&mut wasm, body.len());
+            wasm.extend(body);
+        }
+        wasm
+    }
+
+    fn write_live_site(root: &Path) -> Vec<u8> {
+        fs::create_dir_all(root.join("pkg/snippets/dioxus-interpreter-js-abc123/src/js")).unwrap();
+        fs::write(root.join("burncloud.live"), b"live-v1\n").unwrap();
+        let html = "<!doctype html><title>BurnCloud</title>";
+        for key in [
+            "index.html",
+            "models/index.html",
+            "login/index.html",
+            "register/index.html",
+            "console/index.html",
+            "console/play/index.html",
+            "console/profile/index.html",
+            "console/keys/index.html",
+            "console/usage/index.html",
+            "ops.html",
+            "docs/index.html",
+            "docs/chat/index.html",
+            "docs/models/index.html",
+            "pricing/index.html",
+        ] {
+            let path = root.join(key);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, html).unwrap();
+        }
+        let script = "export default 1;\n".repeat(20);
+        fs::write(root.join("start.js"), &script).unwrap();
+        fs::write(root.join("preferences.js"), "export default 1;").unwrap();
+        fs::write(root.join("globe.js"), &script).unwrap();
+        fs::write(root.join("pkg/burn.js"), "export default 1;").unwrap();
+        for snippet in [
+            "pkg/snippets/dioxus-interpreter-js-abc123/inline0.js",
+            "pkg/snippets/dioxus-interpreter-js-abc123/src/js/common.js",
+        ] {
+            fs::write(root.join(snippet), "export default 1;").unwrap();
+        }
+        let wasm = wasm_with_name();
+        fs::write(root.join("pkg/burn_bg.wasm"), &wasm).unwrap();
+        for css in ["world.css", "modern.css", "terminal.css", "content.css"] {
+            fs::write(root.join(css), "body{color:#000}\n".repeat(20)).unwrap();
+        }
+        wasm
+    }
+
+    fn served_javascript(site: &Site, path: &str, headers: &HeaderMap) {
+        let reply = site.get(path, false, headers).unwrap();
+        assert_eq!(
+            reply.headers()["content-type"],
+            "text/javascript; charset=utf-8"
+        );
+    }
+
+    #[test]
+    fn live_site_strips_wasm_and_revalidates_public_files() {
+        let root = std::env::temp_dir().join(format!("bc-live-cache-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wasm = write_live_site(&root);
+        let site = Site::load(&root, "https://www.burncloud.com").unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("accept-encoding", HeaderValue::from_static("gzip, br"));
+        let wasm_reply = site.get("/pkg/burn_bg.wasm", false, &headers).unwrap();
+        assert_eq!(wasm_reply.headers()["content-type"], "application/wasm");
+        assert_eq!(wasm_reply.headers()["cache-control"], "public, no-cache");
+        assert_eq!(wasm_reply.headers()["content-encoding"], "gzip");
+        let stored = &site.0["/pkg/burn_bg.wasm"].raw;
+        assert!(stored.starts_with(b"\0asm\x01\0\0\0"));
+        assert!(stored.len() < wasm.len());
+        assert!(!stored.windows(4).any(|part| part == b"name"));
+        served_javascript(&site, "/pkg/burn.js", &headers);
+        served_javascript(&site, "/globe.js", &headers);
+        served_javascript(
+            &site,
+            "/pkg/snippets/dioxus-interpreter-js-abc123/inline0.js",
+            &headers,
+        );
+        served_javascript(
+            &site,
+            "/pkg/snippets/dioxus-interpreter-js-abc123/src/js/common.js",
+            &headers,
+        );
+        let globe = site.get("/globe.js", false, &headers).unwrap();
+        assert_eq!(globe.headers()["content-encoding"], "gzip");
+        let script = site.get("/start.js", false, &headers).unwrap();
+        assert_eq!(script.headers()["cache-control"], "public, no-cache");
+        assert_eq!(script.headers()["content-encoding"], "gzip");
+        let page = site.get("/register/", false, &HeaderMap::new()).unwrap();
+        assert_eq!(page.headers()["cache-control"], "public, no-cache");
+        assert!(page.headers().get("etag").is_some());
+        assert_eq!(page.headers()["content-security-policy"], POLICY);
+        assert!(POLICY.contains("script-src 'self' 'wasm-unsafe-eval'"));
+        let mut cached = HeaderMap::new();
+        cached.insert("if-none-match", page.headers()["etag"].clone());
+        let fresh = site.get("/register/", false, &cached).unwrap();
+        assert_eq!(fresh.status(), StatusCode::NOT_MODIFIED);
+        let css = site.get("/world.css", false, &headers).unwrap();
+        assert_eq!(css.headers()["content-encoding"], "gzip");
+        let ops = site.get("/ops/", true, &headers).unwrap();
+        assert!(ops.headers().get("etag").is_none());
     }
 }

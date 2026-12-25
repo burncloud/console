@@ -49,7 +49,7 @@ fn secure(mut res: Response) -> Response {
     res
 }
 
-fn single<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>, ApiError> {
+pub(crate) fn single<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>, ApiError> {
     let mut values = headers.get_all(key).iter();
     let val = values.next();
     if values.next().is_some() {
@@ -401,33 +401,6 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
     result
 }
 
-async fn public_customer_get(
-    state: &State,
-    req: &Parts,
-    path: &str,
-) -> Result<Option<Response>, ApiError> {
-    if state.ops || req.method != "GET" || req.uri.query().is_some() {
-        return Ok(None);
-    }
-    if path == "/console/v1/features" {
-        let signed = match cookie(&req.headers, cookie_name(false))? {
-            Some(token) => match session::verify(state, token, None, false).await {
-                Ok(_) => true,
-                Err(err) if err.status == 401 => false,
-                Err(err) => return Err(err),
-            },
-            None => false,
-        };
-        return Ok(Some(data(
-            &json!({"identity_v2":state.identity_v2,"signed":signed}),
-        )));
-    }
-    if path == "/console/v1/catalog" {
-        return Ok(Some(data(&customer::public_catalog(&state.db).await?)));
-    }
-    Ok(None)
-}
-
 async fn stripe_webhook(state: &State, req: &Parts, body: Incoming) -> Reply {
     check_host(req, &state.origin)?;
     if req.method != "POST" || req.uri.query().is_some() {
@@ -487,25 +460,47 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
     }
     if req.method == "GET" {
         check_host(&req, &state.origin)?;
-        if let Some(page) = state.assets.page(path, state.ops) {
+        if let Some(page) = state.assets.page(path, state.ops, &req.headers) {
             return Ok(page);
         }
-    }
-    if !state.ops && path == "/stripe/webhook" {
+    } else if !state.ops && path == "/stripe/webhook" {
         return stripe_webhook(state, &req, body).await;
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
-        if state.readiness.ready() && state.assets.page("/console/play/", false).is_some() {
+        if state.readiness.ready() && state.assets.has_page("/console/play/", false) {
             return Ok(data(&json!({"ready":true})));
         }
         return Err(error(503, "not_ready"));
     }
     let csrf = check(&req, &state.origin)?;
-    if let Some(reply) = public_customer_get(state, &req, path).await? {
-        return Ok(reply);
+    if !state.ops
+        && req.method == "GET"
+        && path == "/console/v1/features"
+        && req.uri.query().is_none()
+    {
+        let signed = if let Some(token) = cookie(&req.headers, cookie_name(false))? {
+            match session::verify(state, token, None, false).await {
+                Ok(_) => true,
+                Err(err) if err.status == 401 => false,
+                Err(err) => return Err(err),
+            }
+        } else {
+            false
+        };
+        return Ok(data(
+            &json!({"identity_v2":state.identity_v2,"signed":signed}),
+        ));
+    }
+
+    if !state.ops
+        && req.method == "GET"
+        && path == "/console/v1/catalog"
+        && req.uri.query().is_none()
+    {
+        return Ok(data(&customer::public_catalog(&state.db).await?));
     }
     if req.method == "GET" && req.uri.query().is_none() {
-        if let Some(asset) = state.assets.get(path, state.ops) {
+        if let Some(asset) = state.assets.get(path, state.ops, &req.headers) {
             return Ok(asset);
         }
     }
@@ -599,5 +594,17 @@ mod tests {
             target(false, "/keys/disable", valid),
             "key_id=1234567890abcdef1234567890abcdef"
         );
+    }
+    #[test]
+    fn api_responses_stay_uncached() {
+        let api = secure(data(&json!({"ok":true})));
+        assert_eq!(api.headers()["cache-control"], "no-store");
+        let mut page = Response::new(Body::empty());
+        page.headers_mut().insert(
+            "cache-control",
+            HeaderValue::from_static("public, no-cache"),
+        );
+        let page = secure(page);
+        assert_eq!(page.headers()["cache-control"], "public, no-cache");
     }
 }

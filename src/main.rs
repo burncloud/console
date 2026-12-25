@@ -257,7 +257,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .connect(&config.identity)
         .await?;
     let origin = customer_origin(config.customer_origin, listener.local_addr()?.port())?;
-    let stripe = stripe::from_env()?;
     let customer = State {
         identity_v2: config.identity_v2,
         funding: Funding::Approval,
@@ -270,7 +269,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         bearer: config.admin_token.into(),
         mutation: Arc::default(),
         readiness: Arc::default(),
-        stripe: stripe.clone(),
+        stripe: stripe::from_env()?,
     };
     migrate_console(&customer, config.ops_password).await?;
     if config.direct_funding_for_tests && (!config.operators.is_empty() || sqlx::query_scalar::<_,bool>(
