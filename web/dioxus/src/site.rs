@@ -103,86 +103,86 @@ function fillHome(offers){
   const status=document.getElementById('catalog-status');
   const trial=document.querySelector('.try .primary');
   if(!status)return;
-  if(!offers.length){
-    status.textContent=text('reload');
-    if(trial)trial.disabled=true;
-    return;
-  }
+  if(!offers.length){status.textContent=text('available');if(trial)trial.disabled=true;return}
   const select=document.createElement('select');
-  select.className='selectmodel';
-  select.id='model';
-  select.dir='ltr';
+  select.className='selectmodel';select.id='model';select.dir='ltr';
   const chosen=new URL(location.href).searchParams.get('model');
-  offers.forEach(offer=>{
-    const option=document.createElement('option');
-    option.value=offer.id;
-    option.textContent=offer.id;
-    if(offer.id===chosen)option.selected=true;
-    select.append(option);
-  });
+  offers.forEach(offer=>select.append(new Option(offer.id,offer.id,false,offer.id===chosen)));
   status.replaceWith(select);
-  if(trial){
-    trial.disabled=false;
-    trial.onclick=()=>{location.assign(localePath('console/play')+'?model='+encodeURIComponent(select.value))};
-  }
+  if(trial){trial.disabled=false;trial.onclick=()=>{location.assign(localePath('console/play')+'?model='+encodeURIComponent(select.value))}}
   document.querySelectorAll('.try .step').forEach((button,index)=>{
-    button.onclick=()=>{
-      const next=(select.selectedIndex+(index?1:offers.length-1))%offers.length;
-      select.selectedIndex=next;
-    };
+    button.onclick=()=>{select.selectedIndex=(select.selectedIndex+(index?1:offers.length-1))%offers.length};
   });
 }
 function tariff(offer){
   const box=document.createElement('div');
   box.className='tariff';
   [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key,label])=>{
-    const span=document.createElement('span');
-    span.append(document.createTextNode((text(label)||label)+' '));
-    const value=document.createElement('b');
-    value.dir='ltr';
-    value.textContent=rate(offer,key);
-    span.append(value);
-    box.append(span);
+    box.insertAdjacentHTML('beforeend','<span></span>');
+    box.lastElementChild.append((text(label)||label)+' ');
+    box.lastElementChild.insertAdjacentHTML('beforeend','<b dir="ltr"></b>');
+    box.lastElementChild.querySelector('b').textContent=rate(offer,key);
   });
   return box;
 }
+function quantity(value){
+  return /^\d{1,10}$/.test(value)&&Number(value)<=1000000000?Number(value):null;
+}
+function estimate(offer,counts){
+  const totals=offer.tiers.map(tier=>{
+    const sum=counts[0]*Number(tier.input)+counts[1]*Number(tier.cached_input)+counts[2]*Number(tier.output);
+    return Math.ceil(sum/1000000);
+  }).filter(n=>Number.isFinite(n));
+  if(!totals.length)return '—';
+  const low=Math.min(...totals),high=Math.max(...totals);
+  return low===high?money(low):money(low)+' – '+money(high);
+}
+function refreshEstimate(page,offers){
+  const select=page.querySelector('select.selectmodel');
+  const inputs=[...page.querySelectorAll('input.qty')];
+  const output=page.querySelector('#estimate');
+  const offer=offers.find(item=>item.id===select?.value)||offers[0];
+  const counts=inputs.map(input=>quantity(input.value));
+  if(!offer||counts.some(n=>n===null)){if(output)output.textContent='—';return}
+  if(output)output.textContent=estimate(offer,counts);
+}
 function fillPricing(page,offers){
-  page.id='pricing-page';
-  page.replaceChildren();
-  const heading=document.createElement('div');
-  heading.className='heading';
-  heading.innerHTML='<h1></h1>';
-  heading.querySelector('h1').textContent=document.querySelector('h1')?.textContent||text('rate');
-  const table=document.createElement('table');
-  table.className='price-table rates';
-  table.innerHTML='<thead><tr><th></th><th></th><th></th><th></th></tr></thead><tbody></tbody>';
-  const heads=table.querySelectorAll('th');
-  [text('model'),text('uncached'),text('cached'),text('output')].forEach((label,i)=>{heads[i].textContent=label});
-  offers.forEach((offer,index)=>{
-    const row=document.createElement('tr');
-    if(index===0)row.className='active';
-    const name=document.createElement('td');
-    name.innerHTML='<button dir="ltr"></button>';
-    name.querySelector('button').textContent=offer.id;
-    row.append(name);
-    [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key,label])=>{
-      const cell=document.createElement('td');
-      cell.innerHTML='<span class="rate-label" aria-hidden="true"></span><bdi dir="ltr"></bdi>';
-      cell.querySelector('.rate-label').textContent=text(label);
-      cell.querySelector('bdi').textContent=rate(offer,key);
-      row.append(cell);
-    });
-    table.querySelector('tbody').append(row);
+  const heading=page.querySelector('.heading');
+  heading.querySelector('h1').textContent=text('pricing');
+  page.replaceChildren(heading);
+  page.insertAdjacentHTML('beforeend','<div class="estimator quote"><div class="calcSelect"><label></label><select class="selectmodel" dir="ltr"></select></div></div><p class="subtext"></p><h2></h2><div class="price-scroll"><table class="price-table rates"><thead><tr><th></th><th></th><th></th><th></th></tr></thead><tbody></tbody></table></div>');
+  const estimator=page.querySelector('.estimator');
+  estimator.querySelector('label').textContent=text('model');
+  const select=estimator.querySelector('select');
+  offers.forEach(offer=>select.append(new Option(offer.id,offer.id)));
+  [['uncached','1000000'],['cached','0'],['output','250000']].forEach(([label,value])=>{
+    estimator.insertAdjacentHTML('beforeend','<label></label>');
+    const wrap=estimator.lastElementChild;
+    wrap.append((text(label)||label)+' · Token');
+    wrap.insertAdjacentHTML('beforeend','<input class="qty" inputmode="numeric" maxlength="10" dir="ltr">');
+    wrap.querySelector('input').value=value;
   });
-  const note=document.createElement('p');
-  note.className='subtext';
-  note.textContent=text('disclaimer');
-  const title=document.createElement('h2');
-  title.textContent=text('rate');
-  const scroll=document.createElement('div');
-  scroll.className='price-scroll';
-  scroll.append(table);
-  page.append(heading,note,title,scroll);
+  estimator.insertAdjacentHTML('beforeend','<div class="estimate"><small></small><output id="estimate" dir="ltr"></output></div>');
+  estimator.querySelector('small').textContent=(text('estimate')||'')+' / USD';
+  page.querySelector('.subtext').textContent=text('disclaimer');
+  page.querySelector('h2').textContent=text('rate');
+  [text('model'),text('uncached'),text('cached'),text('output')].forEach((label,i)=>{page.querySelectorAll('th')[i].textContent=label});
+  offers.forEach((offer,index)=>{
+    const row=page.querySelector('tbody').insertRow();
+    if(index===0)row.className='active';
+    row.insertAdjacentHTML('beforeend','<td><button dir="ltr"></button></td>');
+    row.querySelector('button').textContent=offer.id;
+    row.querySelector('button').onclick=()=>{select.value=offer.id;refreshEstimate(page,offers)};
+    [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key,label])=>{
+      row.insertAdjacentHTML('beforeend','<td><span class="rate-label" aria-hidden="true"></span><bdi dir="ltr"></bdi></td>');
+      row.lastElementChild.querySelector('.rate-label').textContent=text(label);
+      row.lastElementChild.querySelector('bdi').textContent=rate(offer,key);
+    });
+  });
+  const sync=()=>refreshEstimate(page,offers);
+  select.addEventListener('change',sync);
+  estimator.querySelectorAll('input.qty').forEach(input=>input.addEventListener('input',sync));
+  sync();
 }
 function fillMarket(offers){
   const page=document.getElementById('catalog-page')||document.querySelector('section.page');
@@ -198,25 +198,34 @@ function fillMarket(offers){
   }
   if(route.startsWith('models/'))return;
   const cards=document.createElement('div');
-  cards.className='cards';
-  cards.id='results';
+  cards.className='cards';cards.id='results';
   offers.forEach(offer=>{
     const article=document.createElement('article');
     article.className='model-card';
-    article.innerHTML='<div class="card-title"><h2 dir="ltr"></h2></div><div class="card-acts"></div>';
+    article.innerHTML='<div class="card-title"><h2 dir="ltr"></h2></div><div class="card-acts"><a class="outline"></a></div>';
     article.querySelector('h2').textContent=offer.id;
     article.insertBefore(tariff(offer),article.querySelector('.card-acts'));
-    const trial=document.createElement('a');
-    trial.className='outline';
+    const trial=article.querySelector('a');
     trial.href=localePath('console/play')+'?model='+encodeURIComponent(offer.id);
     trial.textContent=text('trial');
-    article.querySelector('.card-acts').append(trial);
     cards.append(article);
   });
   page.querySelector('#catalog-status')?.replaceWith(cards);
   page.querySelector('.subtext')?.remove();
 }
+async function markSession(){
+  if(route==='ops')return;
+  const features=await api('/console/v1/features');
+  if(features.data?.signed){
+    document.querySelectorAll('#top .login, #top .reg').forEach(node=>{
+      if(node.classList.contains('login')){node.href=localePath('console/profile');node.textContent=text('settings')||node.textContent}
+      else node.remove();
+    });
+    root.dataset.auth='in';
+  }else root.dataset.auth='out';
+}
 async function catalog(){
+  await markSession();
   if(route.startsWith('console')||route==='login'||route==='register'||route==='ops')return;
   const reply=await api('/console/v1/catalog');
   const offers=reply.ok?parseCatalog(reply.data):[];
@@ -227,14 +236,6 @@ async function catalog(){
   }
   if(!route)fillHome(offers);
   fillMarket(offers);
-  const features=await api('/console/v1/features');
-  if(features.data?.signed){
-    document.querySelectorAll('#top .login, #top .reg').forEach(node=>{
-      if(node.classList.contains('login')){node.href=localePath('console/profile');node.textContent=document.querySelector('#top .console-link')?.textContent||node.textContent}
-      else node.remove();
-    });
-    root.dataset.auth='in';
-  }else root.dataset.auth='out';
 }
 function hint(message,error){
   const node=document.getElementById('hint');
@@ -423,14 +424,20 @@ mod tests {
 
     #[test]
     fn browser_script_never_loads_wasm() {
-        assert!(!SCRIPT.contains("wasm"));
-        assert!(!SCRIPT.contains("/pkg/"));
-        assert!(SCRIPT.contains("/console/v1/catalog"));
-        assert!(SCRIPT.contains("/console/v1/session"));
-        assert!(SCRIPT.contains("credentials:'same-origin'"));
-        assert!(SCRIPT.contains("fillPricing"));
-        assert!(SCRIPT.contains("data-sample"));
-        assert!(SCRIPT.contains("console-app"));
-        assert!(SCRIPT.contains("text('uncached')"));
+        for needle in [
+            "/console/v1/catalog",
+            "/console/v1/session",
+            "credentials:'same-origin'",
+            "fillPricing",
+            "data-sample",
+            "console-app",
+            "text('uncached')",
+            "markSession",
+            "estimator quote",
+            "refreshEstimate",
+        ] {
+            assert!(SCRIPT.contains(needle), "{needle}");
+        }
+        assert!(!SCRIPT.contains("wasm") && !SCRIPT.contains("/pkg/"));
     }
 }

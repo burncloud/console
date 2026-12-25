@@ -274,6 +274,21 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         w.models
     };
     let Some(items) = s.market.offers.as_ref().filter(|rows| !rows.is_empty()) else {
+        if path == "pricing" {
+            return rsx! {section{class:"page",id:"catalog-page",
+                {heading(w.pricing,"TOKEN PRICING")}
+                div{class:"estimator quote",
+                    div{class:"calcSelect",label{"{w.model}"}span{id:"catalog-status",role:"status","{w.available}"}}
+                    for name in [w.uncached,w.cached,w.output]{
+                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",value:"0"}}
+                    }
+                    div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","—"}}
+                }
+                p{class:"subtext","{w.disclaimer}"}
+                h2{"{w.rate}"}
+                a{class:"link",href:r.href(path),"{w.refresh}"}
+            }};
+        }
         return rsx! {section{class:"page",id:"catalog-page",
             {heading(title,"BURNCLOUD")}
             p{role:"status",id:"catalog-status","{w.available}"}

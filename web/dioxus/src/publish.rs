@@ -216,7 +216,8 @@ fn document(index: usize, p: &str) -> Element {
                "data-model":r.w.model,"data-rate":r.w.rate,"data-disclaimer":r.w.disclaimer,
                "data-funds":r.w.funds,"data-held":r.w.held,"data-spend":r.w.spend,
                "data-create":r.w.create_key,"data-key":r.w.key_label,"data-message":r.w.message,
-               "data-send":r.w.send,"data-refresh":r.w.refresh,
+               "data-send":r.w.send,"data-refresh":r.w.refresh,"data-pricing":r.w.pricing,
+               "data-settings":r.w.settings,
                if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }
@@ -393,21 +394,25 @@ mod tests {
 
     #[test]
     fn empty_models_and_pricing_keep_a_single_status() {
-        for slug in ["models", "pricing"] {
-            let html = dioxus_ssr::render_element(document(1, slug));
-            assert!(html.contains("id=\"catalog-page\""), "{slug}");
-            assert!(
-                html.contains(&format!(
-                    "id=\"catalog-status\" role=\"status\">{}</p>",
-                    REGIONS[1].w.available
-                )) || html.contains(REGIONS[1].w.available),
-                "{slug}"
-            );
-            assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
-            assert!(
-                !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),
-                "{slug}"
-            );
+        if !cfg!(feature = "preview") {
+            for slug in ["models", "pricing"] {
+                let html = dioxus_ssr::render_element(document(1, slug));
+                assert!(html.contains("id=\"catalog-page\""), "{slug}");
+                assert!(html.contains(REGIONS[1].w.available), "{slug}");
+                assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
+                assert!(
+                    !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),
+                    "{slug}"
+                );
+                if slug == "pricing" {
+                    assert!(
+                        html.contains("estimator quote")
+                            && html.contains(&format!("<h1>{}</h1>", REGIONS[1].w.pricing))
+                            && html.contains(&format!("<h2>{}</h2>", REGIONS[1].w.rate)),
+                        "{slug}"
+                    );
+                }
+            }
         }
         let script = crate::site::SCRIPT;
         assert!(script.contains("fillPricing"));

@@ -16,10 +16,7 @@ assert base+'/sitemap.xml' in (d/'robots.txt').read_text()
 login=(d/'register/index.html').read_text()
 assert ('id="password"' in login)==('--preview' not in sys.argv)
 assert ('id="email"' in login)==('--preview' in sys.argv)
-start=(d/'start.js').read_text()
-assert 'pkg/burn' not in start and 'burn_bg.wasm' not in start
-assert '/console/v1/catalog' in start
-assert not (d/'pkg').exists()
+assert (d/'pkg/burn_bg.wasm').read_bytes()[:4]==b'\x00asm'
 seen=set()
 titles=Counter()
 count=Counter()
