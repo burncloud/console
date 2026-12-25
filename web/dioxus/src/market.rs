@@ -274,13 +274,22 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         w.models
     };
     let Some(items) = s.market.offers.as_ref().filter(|rows| !rows.is_empty()) else {
+        let message = if s.market.error {
+            w.reload
+        } else {
+            w.catalog_request
+        };
+        let notice = rsx! {p{role:"status",id:"catalog-status",
+            "{message} " a{class:"link",href:r.href("contact"),"{w.contact}"}
+        }};
         if path == "pricing" {
             return rsx! {section{class:"page",id:"catalog-page",
                 {heading(w.pricing,"TOKEN PRICING")}
+                {notice}
                 div{class:"estimator quote",
-                    div{class:"calcSelect",label{"{w.model}"}span{id:"catalog-status",role:"status","{w.available}"}}
+                    div{class:"calcSelect",label{"{w.model}"}span{"—"}}
                     for name in [w.uncached,w.cached,w.output]{
-                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",value:"0"}}
+                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",disabled:true,value:"0"}}
                     }
                     div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","—"}}
                 }
@@ -291,7 +300,7 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         }
         return rsx! {section{class:"page",id:"catalog-page",
             {heading(title,"BURNCLOUD")}
-            p{role:"status",id:"catalog-status","{w.available}"}
+            {notice}
             a{class:"link",href:r.href(path),"{w.refresh}"}
         }};
     };
@@ -413,14 +422,19 @@ mod tests {
     fn empty_catalog_page_keeps_one_status_and_a_refresh_link() {
         #[component]
         fn EmptyModels() -> Element {
-            let st = use_signal(crate::catalog::State::default);
+            let st = use_signal(|| {
+                let mut state = crate::catalog::State::default();
+                state.market.offers = Some(Vec::new());
+                state
+            });
             let html = page(st, crate::catalog::REGIONS[1], &st.read(), "models");
             html
         }
         let html = dioxus_ssr::render_element(rsx! { EmptyModels {} });
         assert!(html.contains("id=\"catalog-status\""));
         assert_eq!(
-            html.matches(crate::catalog::REGIONS[1].w.available).count(),
+            html.matches(crate::catalog::REGIONS[1].w.catalog_request)
+                .count(),
             1
         );
         assert!(!html.contains(crate::catalog::REGIONS[1].w.reload));

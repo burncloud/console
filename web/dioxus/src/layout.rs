@@ -14,6 +14,9 @@ pub(super) fn styles(section: &str) -> Element {
 }
 
 const SHELL: &str = r"
+#body footer.site-links{display:block;height:auto;padding:1rem 1rem max(1rem,env(safe-area-inset-bottom));direction:inherit}
+.site-links nav{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;justify-content:center;font-size:.9rem}
+.site-links a{padding-block:.5rem}
 .world-art{position:absolute;inset:0;z-index:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
 .hero .mast,.hero .try{position:relative;z-index:1}
 .world-svg{width:min(78vw,420px);height:min(78vw,420px);overflow:visible}

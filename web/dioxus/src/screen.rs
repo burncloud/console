@@ -47,7 +47,13 @@ pub fn App(locale: usize, route: String) -> Element {
             div{class:"speaker","aria-hidden":"true",i{}}
             div{class:"bezel",div{class:"glass",
                 {header(st,region,&data,&route)}
-                main{id:"body",{page}}
+                main{id:"body",{page}
+                    footer{class:"site-links",dir:region.direction(),
+                        nav{for (slug,name,_) in region.policies(){
+                            a{class:"link",href:region.href(slug),"{name}"}
+                        }}
+                    }
+                }
                 div{id:"status",role:"status","aria-live":"polite","{data.status}"}
             }}
             if data.classic{{hardware(st,region,&data, false)}}

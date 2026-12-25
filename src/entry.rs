@@ -401,6 +401,29 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
     result
 }
 
+fn site_response(
+    req: &Parts,
+    origin: &str,
+    assets: &crate::assets::Assets,
+    ops: bool,
+) -> Result<Option<Response>, ApiError> {
+    if !matches!(req.method.as_str(), "GET" | "HEAD") {
+        return Ok(None);
+    }
+    check_host(req, origin)?;
+    let path = req.uri.path();
+    let mut page = assets.page(path, ops, &req.headers);
+    if req.method == "HEAD" {
+        if page.is_none() && !ops && req.uri.query().is_none() {
+            page = assets.get(path, false, &req.headers);
+        }
+        if let Some(response) = &mut page {
+            *response.body_mut() = Body::empty();
+        }
+    }
+    Ok(page)
+}
+
 async fn stripe_webhook(state: &State, req: &Parts, body: Incoming) -> Reply {
     check_host(req, &state.origin)?;
     if req.method != "POST" || req.uri.query().is_some() {
@@ -458,12 +481,10 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
                 .map_err(|_| error(413, "too_large"))?;
         return crate::inference::api(state, endpoint, authorization, bytes).await;
     }
-    if req.method == "GET" {
-        check_host(&req, &state.origin)?;
-        if let Some(page) = state.assets.page(path, state.ops, &req.headers) {
-            return Ok(page);
-        }
-    } else if !state.ops && path == "/stripe/webhook" {
+    if let Some(page) = site_response(&req, &state.origin, &state.assets, state.ops)? {
+        return Ok(page);
+    }
+    if !state.ops && req.method != "GET" && path == "/stripe/webhook" {
         return stripe_webhook(state, &req, body).await;
     }
     if !state.ops && req.method == "GET" && path == "/readyz" && req.uri.query().is_none() {
@@ -538,6 +559,57 @@ pub(crate) async fn handle(state: &State, request: Request<Incoming>) -> Respons
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn head_matches_public_get_without_sending_bytes() {
+        let root = std::env::temp_dir().join(format!("bc-head-{}", std::process::id()));
+        crate::assets::write_live_site(&root);
+        let origin = "https://example.org";
+        let assets = crate::assets::Assets::load(Some(&root), origin).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        for path in [
+            "/",
+            "/models/?q=abc",
+            "/pricing/",
+            "/terms/",
+            "/privacy/",
+            "/contact/",
+            "/start.js",
+            "/pkg/burn_bg.wasm",
+        ] {
+            let mut req = Request::get(path)
+                .header("host", "example.org")
+                .header("accept-encoding", "gzip")
+                .body(())
+                .unwrap()
+                .into_parts()
+                .0;
+            let serve = |parts: &Parts| {
+                secure(
+                    site_response(parts, origin, &assets, false)
+                        .unwrap()
+                        .unwrap(),
+                )
+            };
+            let get = serve(&req);
+            req.method = axum::http::Method::HEAD;
+            let head = serve(&req);
+            assert_eq!(head.status(), StatusCode::OK);
+            assert_eq!(head.status(), get.status());
+            assert_eq!(head.headers(), get.headers());
+            let len = to_bytes(get.into_body(), 1 << 20).await.unwrap().len();
+            assert!(len > 0);
+            assert_eq!(head.headers()["content-length"], len.to_string());
+            let etag = head.headers()["etag"].clone();
+            assert!(to_bytes(head.into_body(), 0).await.unwrap().is_empty());
+            req.headers.insert("if-none-match", etag);
+            let cached = serve(&req);
+            req.method = axum::http::Method::GET;
+            assert_eq!(cached.status(), StatusCode::NOT_MODIFIED);
+            assert_eq!(cached.headers(), serve(&req).headers());
+            req.method = axum::http::Method::HEAD;
+            assert!(site_response(&req, "https://other.org", &assets, false).is_err());
+        }
+    }
     fn login() -> Parts {
         Request::post("/console/v1/session")
             .header("host", "127.0.0.1:4567")

@@ -62,6 +62,9 @@ fn description(r: Region, p: &str) -> (String, String) {
             format!("{api} · {text}"),
         );
     }
+    if let Some((_, title, text)) = r.policies().into_iter().find(|item| item.0 == p) {
+        return (format!("{title} | BurnCloud"), text.into());
+    }
     let (name, summary) = match p {
         "" => (w.slogan, w.description),
         "models" => (w.models, w.rate),
@@ -291,6 +294,7 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
     let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
+    public.extend(REGIONS[0].policies().map(|x| x.0.to_owned()));
     public.extend(REGIONS[0].topics().map(|x| x.0.to_owned()));
     public.extend(MODELS.map(super::catalog::Model::slug));
     for (i, r) in REGIONS.iter().copied().enumerate() {
@@ -398,12 +402,52 @@ mod tests {
     }
 
     #[test]
+    fn localized_policy_pages_include_copy_footer_and_contact_details() {
+        for (index, &region) in REGIONS.iter().enumerate() {
+            for (slug, title, text) in region.policies() {
+                let html = dioxus_ssr::render_element(document(index, slug));
+                let (page, footer) = html.split_once("<footer class=\"site-links\"").unwrap();
+                assert!(page.contains(&format!("<h1>{}</h1>", title.replace('&', "&amp;"))));
+                assert!(
+                    page.contains(&format!("<p>{text}</p>")),
+                    "{} {slug}",
+                    region.code
+                );
+                for link in ["terms", "privacy", "contact"] {
+                    assert!(footer.contains(&format!("href=\"{}\"", region.href(link))));
+                }
+                if slug == "contact" {
+                    let address = page
+                        .split_once("<address")
+                        .unwrap()
+                        .1
+                        .split_once("</address>")
+                        .unwrap()
+                        .0;
+                    for detail in ["BurnCloud Ltd.", "main@burncloud.com", "18825086801"] {
+                        assert!(address.contains(detail));
+                    }
+                    assert!(text.contains("USDT"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn empty_models_and_pricing_keep_a_single_status() {
         if !cfg!(feature = "preview") {
             for slug in ["models", "pricing"] {
                 let html = dioxus_ssr::render_element(document(1, slug));
                 assert!(html.contains("id=\"catalog-page\""), "{slug}");
-                assert!(html.contains(REGIONS[1].w.available), "{slug}");
+                let status = html
+                    .split_once("id=\"catalog-status\"")
+                    .unwrap()
+                    .1
+                    .split_once("</p>")
+                    .unwrap()
+                    .0;
+                assert!(status.contains(REGIONS[1].w.catalog_request), "{slug}");
+                assert!(status.contains("href=\"/zh-cn/contact/\""), "{slug}");
                 assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
                 assert!(
                     !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),
