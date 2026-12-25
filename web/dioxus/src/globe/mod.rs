@@ -5,10 +5,14 @@
 mod canvas;
 #[cfg(target_arch = "wasm32")]
 mod modern;
+#[cfg(not(target_arch = "wasm32"))]
+mod paint;
 #[cfg(target_arch = "wasm32")]
 mod phosphor;
 #[cfg(not(target_arch = "wasm32"))]
 mod svg;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use paint::SCRIPT as PAINT;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use svg::markup;
 

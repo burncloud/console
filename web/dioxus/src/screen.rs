@@ -136,6 +136,7 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
            },
            canvas{id:"world","data-origin":region.position,role:"img","aria-label":region.origin()}
            if !cfg!(target_arch = "wasm32") {
+             script{src:"/globe.js"}
              div{class:"world-art",dangerous_inner_html:crate::globe::markup(region)}
            }
          }
