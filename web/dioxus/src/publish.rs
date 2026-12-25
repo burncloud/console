@@ -423,7 +423,7 @@ mod tests {
     #[test]
     fn homepage_includes_the_svg_globe_on_first_paint() {
         let html = dioxus_ssr::render_element(document(1, ""));
-        assert!(html.contains("id=\"globe\""));
+        assert!(html.contains("id=\"globe\"") && html.contains("hero-wave"));
         assert!(html.contains("world-svg"));
         assert!(html.contains("canvas"));
         assert!(html.contains("id=\"world\""));

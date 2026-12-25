@@ -16,21 +16,26 @@ pub(super) fn styles(section: &str) -> Element {
 const SHELL: &str = r"
 .world-art{position:absolute;inset:0;z-index:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
 .hero .mast,.hero .try{position:relative;z-index:1}
-.world-svg{width:min(78vw,420px);height:min(86vw,460px);overflow:visible}
-@media(min-width:1021px){.worldslot{position:static}.world-art{justify-content:flex-end;padding-inline-end:clamp(12px,5vw,80px)}.world-svg{width:min(46vw,620px);height:min(52vw,680px)}}
-.world-sea{fill:url(#world-fill)}.world-halo{fill:none;stroke:#9fd4ff;stroke-width:1.4;opacity:.85}
-.world-sea-dot{fill:#6aa8ff;opacity:.18}.world-land{fill:#f7fdff;opacity:1}
-.world-coast{fill:#8ec8ff;fill-opacity:.22;stroke:#d7f1ff;stroke-width:.7;stroke-opacity:.55}
-.hero .field{background:radial-gradient(ellipse 42% 48% at 74% 46%,#3d78ff33,transparent 70%),radial-gradient(ellipse 80% 18% at 72% 88%,#4d7dff22,transparent 72%)}
-.world-arc{fill:none;stroke:#9fd4ff;stroke-width:1.15;stroke-linecap:round;opacity:.9}
-.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:1;opacity:.5}
-.world-orbit.alt{stroke:#c9b6ff;opacity:.36;transform:rotate(28deg);transform-origin:200px 200px}
-.world-hub{fill:#f4fbff}.world-origin{fill:#fff;stroke:#7ec8ff;stroke-width:2}
-.world-wave{fill:none;stroke:#6aa8ff;stroke-width:1.2;opacity:.45}.world-wave.alt{stroke:#8b7dff;opacity:.28}
-:root[data-color=day] .world-sea{fill:#8fb4ef}:root[data-color=day] .world-land{fill:#0b2c6e}
-:root[data-color=day] .world-coast{fill:#1d4ea3;fill-opacity:.34;stroke:#0b2c6e;stroke-opacity:.55}
-:root[data-color=day] .world-sea-dot{fill:#1f4f9c;opacity:.55}:root[data-color=day] .world-halo{opacity:.7}
-:root[data-color=day] .world-arc{stroke:#1f62d0}:root[data-color=day] .world-hub{fill:#12356f}
+.world-svg{width:min(78vw,420px);height:min(78vw,420px);overflow:visible}
+.hero-wave{position:absolute;left:0;right:0;bottom:0;width:100%;height:34%;pointer-events:none}
+@media(min-width:1021px){.worldslot{position:static}.world-art{justify-content:flex-end;padding-inline-end:clamp(12px,5vw,80px)}.world-svg{width:min(42vw,560px);height:min(42vw,560px)}}
+.world-sea{fill:url(#world-fill)}.world-air{fill:url(#world-glow);opacity:.85}
+.world-rim{fill:none;stroke:url(#world-rim);stroke-width:1.7}
+.world-land{fill:#e9fbff;opacity:.92}.world-grid{fill:none;stroke:#6ebcff;stroke-width:.55;opacity:.28}
+.world-coast{fill:none;stroke:#b7e4ff;stroke-width:.8;opacity:.7}
+.hero .field{background:radial-gradient(ellipse 46% 52% at 74% 42%,#3d78ff44,transparent 72%),radial-gradient(ellipse 90% 28% at 70% 92%,#4d7dff33,transparent 74%)}
+.world-arc{fill:none;stroke:#9fd4ff;stroke-width:1.05;stroke-linecap:round;opacity:.92}
+.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:.9;opacity:.55}
+.world-orbit.alt{stroke:#c9b6ff;opacity:.4}
+.world-hub{fill:#f4ffff}.world-origin{fill:#f4ffff}
+.world-halo-city{fill:#59cbff;opacity:.28}
+.world-wave{fill:none;stroke:#6aa8ff;stroke-width:.85}
+:root[data-color=day] .world-sea{fill:#7eabea}:root[data-color=day] .world-land{fill:#0a2a6c}
+:root[data-color=day] .world-coast{stroke:#12356f;opacity:.55}:root[data-color=day] .world-grid{stroke:#2f5fb8;opacity:.28}
+:root[data-color=day] .world-air{opacity:.55}:root[data-color=day] .world-arc{stroke:#1f62d0}
+:root[data-color=day] .world-hub,:root[data-color=day] .world-origin{fill:#12356f}
+:root[data-color=day] .world-wave{stroke:#3d6fd0}:root[data-color=day] .hero-wave{opacity:.9}
+:root[data-color=day] .hero .field{background:radial-gradient(ellipse 46% 52% at 74% 42%,#7aa7ff33,transparent 72%),radial-gradient(ellipse 90% 28% at 70% 92%,#6d8dff22,transparent 74%)}
 #world{opacity:0}
 .hero .hero-row,.hero .try{min-height:48px}
 .hero-row [role=status],.hero-row select.selectmodel{display:flex;align-items:center;justify-content:center;min-height:48px;flex:1;min-width:0;text-align:center;color:var(--text)}

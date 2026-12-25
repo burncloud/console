@@ -4,20 +4,8 @@ const root=document.documentElement;
 const main=document.getElementById('main');
 const route=main?.dataset.route||'';
 const text=(key)=>main?.dataset[key]||'';
-const localePath=(slug)=>{
-  const code=root.dataset.code||'en';
-  const clean=String(slug||'').replace(/^\/+|\/+$/g,'');
-  return '/'+(code==='en'?'':code+'/')+(clean?clean+'/':'');
-};
-const money=(nanos)=>{
-  const n=BigInt(nanos||0);
-  const sign=n<0n?'−':'';
-  const abs=n<0n?-n:n;
-  const whole=abs/1000000000n;
-  let frac=(abs%1000000000n).toString().padStart(9,'0');
-  while(frac.endsWith('0')&&frac.length>2)frac=frac.slice(0,-1);
-  return sign+'$'+whole.toString()+'.'+frac;
-};
+const localePath=(slug)=>{const code=root.dataset.code||'en';const clean=String(slug||'').replace(/^\/+|\/+$/g,'');return '/'+(code==='en'?'':code+'/')+(clean?clean+'/':'')};
+const money=(nanos)=>{const n=BigInt(nanos||0);const abs=n<0n?-n:n;let frac=(abs%1000000000n).toString().padStart(9,'0');while(frac.endsWith('0')&&frac.length>2)frac=frac.slice(0,-1);return (n<0n?'−':'')+'$'+(abs/1000000000n).toString()+'.'+frac};
 async function api(path,method='GET',body,csrf){
   const headers={};
   if(body!==undefined)headers['Content-Type']='application/json';
@@ -83,13 +71,10 @@ function docsTabs(){
   });
 }
 function parseCatalog(data){
-  const rows=Array.isArray(data?.prices)?data.prices:[];
   const map=new Map();
-  for(const row of rows){
+  for(const row of Array.isArray(data?.prices)?data.prices:[]){
     if(!row||typeof row.model!=='string')continue;
-    const list=map.get(row.model)||[];
-    list.push(row);
-    map.set(row.model,list);
+    map.set(row.model,[...(map.get(row.model)||[]),row]);
   }
   return [...map.entries()].map(([id,tiers])=>({id,tiers}));
 }
@@ -273,41 +258,28 @@ async function session(){
   const reply=await api(route==='ops'?'/ops/v1/session':'/console/v1/session');
   return reply.ok?reply.data:null;
 }
-function signedOut(){
-  return document.querySelector('.signed-out');
-}
 async function loadConsole(user){
   document.querySelector('.signed-out')?.setAttribute('hidden','');
   const page=document.getElementById('console-app');
   if(!page)return;
   page.hidden=false;
   page.querySelector('#console-user').textContent=user.username||'';
-  page.querySelector('#logout').onclick=async()=>{
-    await api('/console/v1/session','DELETE',{},user.csrf);
-    location.assign(localePath('login'));
-  };
+    page.querySelector('#logout').onclick=async()=>{await api('/console/v1/session','DELETE',{},user.csrf);location.assign(localePath('login'))};
   if(route==='console/keys'){
     const keys=await api('/console/v1/keys?page=0');
     const list=page.querySelector('#key-list');
     page.querySelector('#create-key').onclick=async()=>{
       const issued=await api('/console/v1/keys','POST',{},user.csrf);
       const secret=issued.data?.plaintext||issued.data?.key;
-      if(secret){
-        const box=document.createElement('div');
-        box.className='prompt';
-        box.innerHTML='<p></p><code dir="ltr"></code>';
-        box.querySelector('p').textContent=text('create');
-        box.querySelector('code').textContent=secret;
-        list.prepend(box);
-      }
+      if(!secret)return;
+      list.insertAdjacentHTML('afterbegin','<div class="prompt"><p></p><code dir="ltr"></code></div>');
+      list.firstElementChild.querySelector('p').textContent=text('create');
+      list.firstElementChild.querySelector('code').textContent=secret;
     };
     (keys.data?.keys||[]).forEach(item=>{
-      const row=document.createElement('div');
-      row.className='table-head key-actions';
-      row.innerHTML='<details><summary></summary><code dir="ltr"></code></details>';
-      row.querySelector('summary').textContent=(item.prefix||'')+'… · '+(item.status||'');
-      row.querySelector('code').textContent=item.key_id||'';
-      list.append(row);
+      list.insertAdjacentHTML('beforeend','<div class="table-head key-actions"><details><summary></summary><code dir="ltr"></code></details></div>');
+      list.lastElementChild.querySelector('summary').textContent=(item.prefix||'')+'… · '+(item.status||'');
+      list.lastElementChild.querySelector('code').textContent=item.key_id||'';
     });
     return;
   }
@@ -317,30 +289,18 @@ async function loadConsole(user){
     const box=page.querySelector('#pref-list');
     const names=[box.dataset.cheap,box.dataset.stable,box.dataset.quality];
     ['cheapest','stable','quality'].forEach((choice,index)=>{
-      const button=document.createElement('button');
-      button.type='button';
+      box.insertAdjacentHTML('beforeend','<button type="button"></button>');
+      const button=box.lastElementChild;
       button.textContent=names[index]||choice;
       button.setAttribute('aria-pressed',String(pref.data?.customer_type===choice));
-      button.onclick=async()=>{
-        await api('/console/v1/settings/customer-type','PUT',{customer_type:choice},user.csrf);
-        location.reload();
-      };
-      box.append(button);
+      button.onclick=async()=>{await api('/console/v1/settings/customer-type','PUT',{customer_type:choice},user.csrf);location.reload()};
     });
     return;
   }
   if(route==='console/play'){
-    const catalogReply=await api('/console/v1/catalog');
-    const offers=parseCatalog(catalogReply.data);
     const select=document.createElement('select');
-    select.className='selectmodel';
-    select.id='model';
-    offers.forEach(offer=>{
-      const option=document.createElement('option');
-      option.value=offer.id;
-      option.textContent=offer.id;
-      select.append(option);
-    });
+    select.className='selectmodel';select.id='model';
+    parseCatalog((await api('/console/v1/catalog')).data).forEach(offer=>select.append(new Option(offer.id,offer.id)));
     const chosen=new URL(location.href).searchParams.get('model');
     if(chosen)select.value=chosen;
     page.querySelector('#play-model')?.append(select);
@@ -356,23 +316,17 @@ async function loadConsole(user){
     };
     return;
   }
-  const now=Date.now();
-  const since=now-7*86400000;
-  const [balance,usage,ledger]=await Promise.all([
-    api('/console/v1/balance'),
-    api('/console/v1/usage?since='+since+'&until='+now),
-    api('/console/v1/ledger?since='+since+'&until='+now+'&limit=50')
-  ]);
+  const now=Date.now(),since=now-7*86400000;
+  const [balance,usage,ledger]=await Promise.all([api('/console/v1/balance'),api('/console/v1/usage?since='+since+'&until='+now),api('/console/v1/ledger?since='+since+'&until='+now+'&limit=50')]);
   if(balance.data?.available!=null)page.querySelector('#stat-funds').textContent=money(balance.data.available);
   if(balance.data?.held!=null)page.querySelector('#stat-held').textContent=money(balance.data.held);
   if(usage.data?.amount!=null)page.querySelector('#stat-spend').textContent=money(usage.data.amount);
   (ledger.data?.entries||[]).forEach(item=>{
-    const details=document.createElement('details');
-    details.innerHTML='<summary><bdi></bdi><bdi></bdi></summary><code dir="ltr"></code>';
+    page.querySelector('#ledger')?.insertAdjacentHTML('beforeend','<details><summary><bdi></bdi><bdi></bdi></summary><code dir="ltr"></code></details>');
+    const details=page.querySelector('#ledger').lastElementChild;
     details.querySelector('summary bdi').textContent=(item.kind||'')+' · '+(item.model||'—');
     details.querySelectorAll('summary bdi')[1].textContent=money(item.amount||0);
     details.querySelector('code').textContent=String(item.reference||'');
-    page.querySelector('#ledger')?.append(details);
   });
 }
 async function bootConsole(){
