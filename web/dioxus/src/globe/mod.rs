@@ -7,6 +7,10 @@ mod canvas;
 mod modern;
 #[cfg(target_arch = "wasm32")]
 mod phosphor;
+#[cfg(not(target_arch = "wasm32"))]
+mod svg;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use svg::markup;
 
 type Point = (f64, f64);
 #[derive(Clone, Copy)]

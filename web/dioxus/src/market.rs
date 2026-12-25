@@ -174,17 +174,15 @@ pub fn load(mut st: Signal<State>, path: String) {
 pub fn status(r: Region, s: &State) -> &'static str {
     if s.market.error {
         r.w.reload
-    } else if s.market.offers.is_none() {
-        "…"
     } else if s.market.current().is_none() {
-        r.w.empty
+        r.w.available
     } else {
         ""
     }
 }
 pub fn select(mut st: Signal<State>, r: Region, s: &State) -> Element {
     let Some(current) = s.market.current() else {
-        return rsx! {span{role:"status",{status(r,s)}}};
+        return rsx! {span{id:"catalog-status",role:"status",{status(r,s)}}};
     };
     rsx! {
         select{class:"selectmodel",dir:"ltr","aria-label":r.w.model,value:"{current.id}",
@@ -278,7 +276,12 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         w.models
     };
     let Some(items) = s.market.offers.as_ref().filter(|rows| !rows.is_empty()) else {
-        return rsx! {section{class:"page",{heading(title,"BURNCLOUD")}p{role:"status",{status(r,s)}}a{class:"link",href:r.href(path),"{w.refresh}"}}};
+        return rsx! {section{class:"page",id:"catalog-page",
+            {heading(title,"BURNCLOUD")}
+            p{role:"status",id:"catalog-status","{w.available}"}
+            p{class:"subtext","{w.reload}"}
+            a{class:"link",href:r.href(path),"{w.refresh}"}
+        }};
     };
     if path == "pricing" {
         return pricing(st, r, s, items);

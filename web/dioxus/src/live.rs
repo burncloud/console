@@ -1,7 +1,7 @@
 //! Signed-in customer pages. Only the shared Console client handles the protocol.
 mod chat;
 pub(crate) mod identity;
-mod labels;
+pub(crate) mod labels;
 mod usage;
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now, replace};
@@ -404,7 +404,7 @@ fn auth(
         "ar" => "بايت",
         _ => "bytes",
     };
-    let disabled = !cfg!(target_arch = "wasm32") || session.read().waiting;
+    let disabled = session.read().waiting;
     let submit = move || {
         if session.read().waiting {
             return;
@@ -425,7 +425,7 @@ fn auth(
        div{class:"auth-panel",
         div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
         h1{if signup{"{label.signup}"}else{"{label.signin}"}}
-        div{id:"auth",role:"form",onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
+        form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
           label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"{label.username}"}
             if signup{small{class:"field-help",dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
           }
@@ -433,7 +433,7 @@ fn auth(
             if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
           }
           div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
-          button{r#type:"button",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
+          button{r#type:"submit",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
         }
        }
       }
@@ -667,10 +667,9 @@ mod tests {
         assert!(html.contains("href=\"/zh-cn/login/\""));
         assert!(html.contains("href=\"/zh-cn/register/\""));
         let css = include_str!("layout.rs");
-        assert!(css.contains(":root[data-auth=pending]"));
         assert!(css.contains(".signed-out .actions"));
         let publish = include_str!("publish.rs");
-        assert!(publish.contains("data-auth=\\\"pending\\\""));
+        assert!(!publish.contains("data-auth=\\\"pending\\\""));
         assert!(publish.contains("r.href(\"login\")"));
     }
     #[test]

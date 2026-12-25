@@ -14,6 +14,31 @@ pub(super) fn styles(section: &str) -> Element {
 }
 
 const SHELL: &str = r"
+.world-art{position:absolute;inset:0;z-index:-1;pointer-events:none;display:flex;align-items:center;justify-content:flex-end;padding-inline-end:clamp(8px,4vw,72px)}
+.world-svg{width:min(62vw,640px);height:min(62vw,640px);max-height:78%;overflow:visible}
+.world-sea{fill:url(#world-fill)}
+.world-halo{fill:url(#world-glow)}
+.world-land{fill:#d7ecff;fill-opacity:.88;stroke:#eef6ff;stroke-width:.6}
+.world-arc{fill:none;stroke:#9fd4ff;stroke-width:1.15;stroke-linecap:round;opacity:.9}
+.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:1;opacity:.45}
+.world-orbit.alt{stroke:#c9b6ff;opacity:.32;transform:rotate(28deg);transform-origin:200px 200px}
+.world-hub{fill:#f4fbff}
+.world-origin{fill:#fff;stroke:#7ec8ff;stroke-width:2}
+:root[data-color=day] .world-land{fill:#1d4f9c;fill-opacity:.78;stroke:#163e7c}
+:root[data-color=day] .world-arc{stroke:#1f62d0}
+:root[data-color=day] .world-hub{fill:#12356f}
+#world{opacity:0}
+.hero .hero-row,.hero .try{min-height:48px}
+.hero-row [role=status]{display:flex;align-items:center;min-height:48px}
+@media(max-width:1020px){
+  .world-art{justify-content:center;padding:0;align-items:center}
+  .world-svg{width:min(78vw,420px);height:min(78vw,420px);max-height:100%}
+}
+@media(prefers-reduced-motion:no-preference){
+  .world-orbit{animation:world-spin 48s linear infinite;transform-origin:200px 200px}
+  .world-orbit.alt{animation-duration:64s;animation-direction:reverse}
+}
+@keyframes world-spin{to{transform:rotate(360deg)}}
 #modal.region-dialog{width:min(486px,calc(100% - 24px))}
 #modal .regions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 #modal .regions a{min-height:44px;min-width:0;padding:.65em .85em;border:0}

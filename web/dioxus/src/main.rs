@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 mod catalog;
-#[cfg(any(test, target_arch = "wasm32"))]
 mod globe;
 #[cfg(not(target_arch = "wasm32"))]
 mod layout;
 mod live;
 mod market;
 mod operator;
+#[cfg(not(target_arch = "wasm32"))]
+mod site;
 #[cfg(target_arch = "wasm32")]
 use burncloud_console_web::client;
 mod console;

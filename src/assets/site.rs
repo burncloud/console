@@ -1,8 +1,8 @@
 //! Read the live Dioxus distribution once. No request path reaches the filesystem.
-use super::{invalid, pack, serve, strip, HeaderMap, HeaderValue, Packed, Response};
+use super::{invalid, pack, serve, HeaderMap, HeaderValue, Packed, Response};
 use std::{collections::BTreeMap, fs, io, io::Read, path::Path};
 
-const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
+const POLICY: &str = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'";
 type Files = BTreeMap<String, Packed>;
 
 #[derive(Default, Clone)]
@@ -27,13 +27,7 @@ fn kind(name: &str) -> Option<&'static str> {
         return Some("text/html; charset=utf-8");
     }
     match name {
-        _ if name.starts_with("pkg/snippets/dioxus-")
-            && Path::new(name).extension().is_some_and(|v| v == "js") =>
-        {
-            Some("text/javascript; charset=utf-8")
-        }
-        "pkg/burn_bg.wasm" => Some("application/wasm"),
-        "pkg/burn.js" | "start.js" | "preferences.js" => Some("text/javascript; charset=utf-8"),
+        "start.js" | "preferences.js" => Some("text/javascript; charset=utf-8"),
         "sitemap.xml" => Some("application/xml; charset=utf-8"),
         "robots.txt" | "llms.txt" | "brand-credits.txt" | "display-licenses.txt" | "OFL.txt" => {
             Some("text/plain; charset=utf-8")
@@ -76,11 +70,7 @@ fn load_files(
             continue;
         }
         let mime = kind(&name).ok_or_else(invalid)?;
-        let limit = if mime == "application/wasm" {
-            32 << 20
-        } else {
-            4 << 20
-        };
+        let limit = 4 << 20;
         let len = item.metadata()?.len();
         if !(1..=limit).contains(&len) {
             return Err(invalid());
@@ -92,13 +82,8 @@ fn load_files(
         fs::File::open(item.path())?
             .take(len + 1)
             .read_to_end(&mut buf)?;
-        if u64::try_from(buf.len()).ok() != Some(len)
-            || (mime == "application/wasm" && (!buf.starts_with(b"\0asm\x01\0\0\0") || len <= 8))
-        {
+        if u64::try_from(buf.len()).ok() != Some(len) {
             return Err(invalid());
-        }
-        if mime == "application/wasm" {
-            buf = strip::strip_debug(&buf).ok_or_else(invalid)?;
         }
         if mime.starts_with("text/html")
             || matches!(name.as_str(), "sitemap.xml" | "llms.txt" | "robots.txt")
@@ -150,8 +135,6 @@ impl Site {
             "/pricing/index.html",
             "/start.js",
             "/preferences.js",
-            "/pkg/burn.js",
-            "/pkg/burn_bg.wasm",
             "/world.css",
             "/modern.css",
             "/terminal.css",
@@ -286,39 +269,11 @@ mod tests {
         assert!(ops.headers().get("etag").is_none());
     }
 
-    fn leb(out: &mut Vec<u8>, mut value: usize) {
-        loop {
-            let mut byte = u8::try_from(value & 0x7f).unwrap();
-            value >>= 7;
-            if value != 0 {
-                byte |= 0x80;
-            }
-            out.push(byte);
-            if value == 0 {
-                break;
-            }
-        }
-    }
-
-    fn wasm_with_name() -> Vec<u8> {
-        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
-        for (name, payload) in [("name", vec![7; 400]), ("keep", vec![9; 400])] {
-            let mut body = Vec::new();
-            leb(&mut body, name.len());
-            body.extend_from_slice(name.as_bytes());
-            body.extend_from_slice(&payload);
-            wasm.push(0);
-            leb(&mut wasm, body.len());
-            wasm.extend(body);
-        }
-        wasm
-    }
-
     #[test]
-    fn live_site_strips_wasm_and_revalidates_public_files() {
+    fn live_site_revalidates_public_files_without_wasm() {
         let root = std::env::temp_dir().join(format!("bc-live-cache-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("pkg")).unwrap();
+        fs::create_dir(&root).unwrap();
         fs::write(root.join("burncloud.live"), b"live-v1\n").unwrap();
         let html = "<!doctype html><title>BurnCloud</title>";
         for key in [
@@ -343,9 +298,6 @@ mod tests {
         }
         fs::write(root.join("start.js"), "export default 1;\n".repeat(20)).unwrap();
         fs::write(root.join("preferences.js"), "export default 1;").unwrap();
-        fs::write(root.join("pkg/burn.js"), "export default 1;").unwrap();
-        let wasm = wasm_with_name();
-        fs::write(root.join("pkg/burn_bg.wasm"), &wasm).unwrap();
         for css in ["world.css", "modern.css", "terminal.css", "content.css"] {
             fs::write(root.join(css), "body{color:#000}\n".repeat(20)).unwrap();
         }
@@ -353,13 +305,10 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
         let mut headers = HeaderMap::new();
         headers.insert("accept-encoding", HeaderValue::from_static("gzip, br"));
-        let wasm_reply = site.get("/pkg/burn_bg.wasm", false, &headers).unwrap();
-        assert_eq!(wasm_reply.headers()["cache-control"], "public, no-cache");
-        assert_eq!(wasm_reply.headers()["content-encoding"], "gzip");
-        let stored = &site.0["/pkg/burn_bg.wasm"].raw;
-        assert!(stored.starts_with(b"\0asm\x01\0\0\0"));
-        assert!(stored.len() < wasm.len());
-        assert!(!stored.windows(4).any(|part| part == b"name"));
+        assert!(site.get("/pkg/burn_bg.wasm", false, &headers).is_none());
+        let script = site.get("/start.js", false, &headers).unwrap();
+        assert_eq!(script.headers()["cache-control"], "public, no-cache");
+        assert_eq!(script.headers()["content-encoding"], "gzip");
         let page = site.get("/register/", false, &HeaderMap::new()).unwrap();
         assert_eq!(page.headers()["cache-control"], "public, no-cache");
         assert!(page.headers().get("etag").is_some());
@@ -371,5 +320,6 @@ mod tests {
         assert_eq!(css.headers()["content-encoding"], "gzip");
         let ops = site.get("/ops/", true, &headers).unwrap();
         assert!(ops.headers().get("etag").is_none());
+        assert!(!POLICY.contains("wasm"));
     }
 }

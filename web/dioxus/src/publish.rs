@@ -190,7 +190,7 @@ fn document(index: usize, p: &str) -> Element {
         p.split('/').next().unwrap_or_default()
     };
 
-    let script_policy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
+    let script_policy="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'";
     let data = description(r, p).1;
     rsx! {
          head{
@@ -207,6 +207,11 @@ fn document(index: usize, p: &str) -> Element {
          }
          body{"data-page":section,
             div{id:"main","data-region":index.to_string(),"data-route":p,
+               "data-available":r.w.available,"data-reload":r.w.reload,"data-empty":r.w.empty,
+               "data-signin":r.w.sign_error,"data-taken":crate::live::labels::username_taken(r),
+               "data-error":r.w.api_error,"data-retry":r.w.retry,"data-login":r.w.login,
+               "data-register":r.w.register,"data-logout":r.w.logout,"data-copy":r.w.copy,
+               "data-copied":r.w.copied,"data-trial":r.w.trial,"data-estimate":r.w.estimate,
                if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }
@@ -247,12 +252,7 @@ fn write_page(out: &Path, route: &str, r: Region, view: Element) -> io::Result<(
     let code = r.code;
     let city = r.city;
     let geo = r.position;
-    let pending = if route.split('/').any(|part| part == "console") {
-        " data-auth=\"pending\""
-    } else {
-        ""
-    };
-    fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\"{pending}>{markup}</html>\n"))
+    fs::write(dir.join(file),format!("<!doctype html>\n<html lang=\"{tag}\" dir=\"{dirn}\" data-edition=\"modern\" data-color=\"night\" data-script=\"{system}\" data-code=\"{code}\" data-city=\"{city}\" data-geo=\"{geo}\" data-long=\"{narrow}\">{markup}</html>\n"))
 }
 fn alias(out: &Path, p: &str, dest: &str) -> io::Result<()> {
     let view = rsx! {
@@ -276,6 +276,7 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
             fs::copy(file.path(), out.join(file.file_name()))?;
         }
     }
+    fs::write(out.join("start.js"), crate::site::SCRIPT)?;
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
     let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
@@ -383,6 +384,17 @@ mod tests {
                 assert!(!html.contains(marker), "{slug} {marker}");
             }
         }
+    }
+
+    #[test]
+    fn homepage_includes_the_svg_globe_on_first_paint() {
+        let html = dioxus_ssr::render_element(document(1, ""));
+        assert!(html.contains("id=\"globe\""));
+        assert!(html.contains("world-svg"));
+        assert!(html.contains("canvas"));
+        assert!(html.contains("id=\"world\""));
+        assert!(!html.contains("wasm"));
+        assert!(!html.contains("/pkg/"));
     }
 
     #[test]
