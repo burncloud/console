@@ -1,5 +1,7 @@
 //! Serve verified production Dioxus or legacy terminal distributions.
 mod site;
+#[cfg(test)]
+pub(crate) use site::tests::write_live_site;
 mod strip;
 use axum::{
     body::{Body, Bytes},
@@ -155,7 +157,12 @@ pub(super) fn serve(file: &Packed, headers: &HeaderMap, cache: bool) -> Response
         *response.status_mut() = StatusCode::NOT_MODIFIED;
         response
     } else {
-        Response::new(body.into())
+        let length = body.len();
+        let mut response = Response::new(body.into());
+        response
+            .headers_mut()
+            .insert("content-length", length.into());
+        response
     };
     response
         .headers_mut()

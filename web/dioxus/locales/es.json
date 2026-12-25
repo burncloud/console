@@ -1,4 +1,11 @@
 {
+  "terms": "Términos de servicio",
+  "privacy": "Política de privacidad",
+  "contact": "Contacto y pagos",
+  "terms_text": "Use la API conforme a la ley y envíe solo contenido que pueda compartir legalmente. Proteja sus claves API. Debe abonar el consumo de su cuenta según las tarifas de cada modelo.",
+  "privacy_text": "BurnCloud Ltd. utiliza los datos de la cuenta para verificar su identidad y los registros de uso para facturar. Los proveedores de modelos procesan las solicitudes API. Contáctenos para consultar, corregir o eliminar sus datos.",
+  "payment_text": "Para recibir ayuda con el alta o la recarga, indique el nombre de la cuenta y el importe. Antes de una transferencia manual a la cuenta de la empresa, confirme los datos bancarios. Para USDT, confirme la red y la dirección de la billetera. No envíe contraseñas ni claves API.",
+  "catalog_request": "Estamos incorporando modelos al catálogo público. Indique qué modelo necesita para solicitar acceso y precios.",
   "home": "Inicio",
   "models": "Modelos",
   "pricing": "Precios",

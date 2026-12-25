@@ -62,6 +62,9 @@ fn description(r: Region, p: &str) -> (String, String) {
             format!("{api} · {text}"),
         );
     }
+    if let Some((_, title, text)) = r.policies().into_iter().find(|item| item.0 == p) {
+        return (format!("{title} | BurnCloud"), text.into());
+    }
     let (name, summary) = match p {
         "" => (w.slogan, w.description),
         "models" => (w.models, w.rate),
@@ -291,6 +294,7 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
     let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
+    public.extend(REGIONS[0].policies().map(|x| x.0.to_owned()));
     public.extend(REGIONS[0].topics().map(|x| x.0.to_owned()));
     public.extend(MODELS.map(super::catalog::Model::slug));
     for (i, r) in REGIONS.iter().copied().enumerate() {
@@ -403,7 +407,7 @@ mod tests {
             for slug in ["models", "pricing"] {
                 let html = dioxus_ssr::render_element(document(1, slug));
                 assert!(html.contains("id=\"catalog-page\""), "{slug}");
-                assert!(html.contains(REGIONS[1].w.available), "{slug}");
+                assert!(html.contains(REGIONS[1].w.catalog_request), "{slug}");
                 assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
                 assert!(
                     !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),

@@ -72,6 +72,14 @@ impl Region {
             l.flash, l.pro, l.sonnet, l.gpt, l.gemini, l.qwen, l.glm, l.kimi, l.step, l.opus,
         ][n]
     }
+    pub fn policies(self) -> [(&'static str, &'static str, &'static str); 3] {
+        let w = self.w;
+        [
+            ("terms", w.terms, w.terms_text),
+            ("privacy", w.privacy, w.privacy_text),
+            ("contact", w.contact, w.payment_text),
+        ]
+    }
     pub fn topics(self) -> [(&'static str, &'static str); 5] {
         let l = self.w;
         [

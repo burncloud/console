@@ -1,4 +1,11 @@
 {
+  "terms": "Nutzungsbedingungen",
+  "privacy": "Datenschutzerklärung",
+  "contact": "Kontakt und Zahlung",
+  "terms_text": "Nutzen Sie die API rechtmäßig und übermitteln Sie nur Inhalte, die Sie teilen dürfen. Schützen Sie Ihre API-Schlüssel. Für die Nutzung Ihres Kontos zahlen Sie die geltenden Modellpreise.",
+  "privacy_text": "BurnCloud Ltd. verwendet Kontodaten zur Anmeldung und Nutzungsdaten zur Abrechnung. Modellanbieter verarbeiten Ihre API-Anfragen. Für Auskunft, Berichtigung oder Löschung Ihrer Daten kontaktieren Sie uns.",
+  "payment_text": "Für Hilfe bei Kontoeröffnung und Aufladung nennen Sie uns Kontonamen und Betrag. Bestätigen Sie vor einer manuellen Überweisung auf unser Geschäftskonto die Bankverbindung, bei USDT das Netzwerk und die Wallet-Adresse. Senden Sie keine Passwörter oder API-Schlüssel.",
+  "catalog_request": "Wir erweitern den öffentlichen Modellkatalog. Nennen Sie uns das gewünschte Modell, um Zugang und Preise anzufragen.",
   "home": "Start",
   "models": "Modelle",
   "pricing": "Preise",

@@ -17,6 +17,12 @@ login=(d/'register/index.html').read_text()
 assert ('id="password"' in login)==('--preview' not in sys.argv)
 assert ('id="email"' in login)==('--preview' in sys.argv)
 assert (d/'pkg/burn_bg.wasm').read_bytes()[:4]==b'\x00asm'
+guide=(d/'llms.txt').read_text()
+policies=('terms','privacy','contact')
+for prefix in locales.values():
+  for slug in policies:
+    url=base+'/'+prefix+slug+'/'
+    assert url in urls and '('+url+')' in guide,url
 seen=set()
 titles=Counter()
 count=Counter()
@@ -51,6 +57,8 @@ for file in d.rglob('index.html'):
   expected={k:base+'/'+v+route for k,v in {**locales,'x-default':''}.items()}
   assert links==expected,(file,links)
   for href in xp('//a/@href|//script/@src|//img/@src|//link[@rel="stylesheet" or @rel="icon"]/@href'):
+    if route=='contact/' and href in ('mailto:main@burncloud.com','tel:18825086801'):
+      continue
     assert href.startswith('/') and '#' not in href and '?' not in href,(file,href)
     f=d/href.lstrip('/')
     assert (f/'index.html' if href.endswith('/') else f).is_file(),(file,href)
@@ -65,6 +73,13 @@ for file in d.rglob('index.html'):
   else:
     assert 'noindex' not in xp('//meta[@name="robots"]/@content')[0]
     assert urls[url]==expected
+    for slug in policies:
+      assert '/'+locales[tag]+slug+'/' in xp('//footer//nav//a/@href'),file
+    if route=='contact/':
+      assert all(t in xp('string(//main//address)') for t in ('BurnCloud Ltd.','main@burncloud.com','18825086801'))
+      assert 'USDT' in xp('string(//main)')
+    if route in ('models/','pricing/') and '--preview' not in sys.argv:
+      assert xp('//*[@id="catalog-status"]/a/@href')==['/'+locales[tag]+'contact/'],file
     assert xp('//meta[@property="og:url"]/@content')==[url]
     for img in xp('//meta[@property="og:image"]/@content'):
       assert (d/urlsplit(img).path[1:]).is_file()
@@ -74,5 +89,5 @@ for file in d.rglob('index.html'):
 assert all(t in seen for t in urls.keys())
 assert all(t in seen for group in urls.values() for t in group.values())
 assert all(n==1 for n in titles.values()),[k for k,n in titles.items() if n>1]
-assert len(seen)==450 and count['public']==324 and count['noindex']==126 and count['aliases']==43
+assert len(seen)==504 and count['public']==378 and count['noindex']==126 and count['aliases']==46
 print('Validated all',len(seen),'pages,',dict(count),len(seen)*19,'alternate links.')

@@ -9,6 +9,24 @@ pub fn page(st: Signal<State>, region: Region, view: &State, p: &str) -> Element
     if let Some(i) = model_page(p) {
         return detail(st, region, i);
     }
+    if let Some((_, title, text)) = region.policies().into_iter().find(|item| item.0 == p) {
+        return rsx! {section{class:"page",
+            {heading(title,"BurnCloud Ltd.")}
+            article{class:"doc",
+                if p == "contact" {
+                    address{dir:"ltr",
+                        strong{"BurnCloud Ltd."} br{}
+                        a{class:"link",href:"mailto:main@burncloud.com","main@burncloud.com"} br{}
+                        a{class:"link",href:"tel:18825086801","18825086801"}
+                    }
+                }
+                p{"{text}"}
+                if p != "contact" {
+                    a{class:"link",href:region.href("contact"),"{region.w.contact}"}
+                }
+            }
+        }};
+    }
     match p {
         "models" => plaza(st, region, view),
         "pricing" => pricing(st, region, view),

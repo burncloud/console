@@ -208,7 +208,7 @@ impl Site {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use axum::{body::Bytes, http::StatusCode};
     #[test]
@@ -331,7 +331,7 @@ mod tests {
         wasm
     }
 
-    fn write_live_site(root: &Path) -> Vec<u8> {
+    pub(crate) fn write_live_site(root: &Path) -> Vec<u8> {
         fs::create_dir_all(root.join("pkg/snippets/dioxus-interpreter-js-abc123/src/js")).unwrap();
         fs::write(root.join("burncloud.live"), b"live-v1\n").unwrap();
         let html = "<!doctype html><title>BurnCloud</title>";
