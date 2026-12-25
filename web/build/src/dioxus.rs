@@ -102,18 +102,21 @@ pub(super) fn publish(
 mod tests {
     use super::*;
     #[test]
-    fn failed_render_does_not_publish() {
+    fn failed_wasm_build_does_not_publish() {
         let path = env::temp_dir().join(format!("burncloud-site-test-{}", std::process::id()));
         fs::create_dir_all(path.join("web/dioxus")).unwrap();
         for preview in [false, true] {
             let mut n = 0;
             let result = publish(&path, preview, |cmd, _| {
                 n += 1;
+                if n == 1 {
+                    return Ok(b"wasm-bindgen 0.2.130".to_vec());
+                }
                 assert_eq!(cmd.get_args().any(|item| item == "preview"), preview);
                 Err(io::Error::other("simulated build failure"))
             });
             assert!(result.is_err());
-            assert_eq!(n, 1);
+            assert_eq!(n, 2);
             assert_eq!(fs::read_dir(path.join("web/dioxus")).unwrap().count(), 0);
         }
         fs::remove_dir_all(&path).unwrap();
