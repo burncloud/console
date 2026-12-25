@@ -36,7 +36,7 @@ const SHELL: &str = r"
 :root[data-color=day] .world-hub,:root[data-color=day] .world-origin{fill:#12356f}
 :root[data-color=day] .world-wave{stroke:#3d6fd0}:root[data-color=day] .hero-wave{opacity:.9}
 :root[data-color=day] .hero .field{background:radial-gradient(ellipse 46% 52% at 74% 42%,#7aa7ff33,transparent 72%),radial-gradient(ellipse 90% 28% at 70% 92%,#6d8dff22,transparent 74%)}
-#world{opacity:0}
+#world{opacity:1}:root:not([data-globe]) #world{opacity:0}:root[data-globe] .world-art{display:none}
 .hero .hero-row,.hero .try{min-height:48px}
 .hero-row [role=status],.hero-row select.selectmodel{display:flex;align-items:center;justify-content:center;min-height:48px;flex:1;min-width:0;text-align:center;color:var(--text)}
 @media(max-width:700px){

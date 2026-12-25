@@ -283,6 +283,11 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
         }
     }
     fs::write(out.join("start.js"), crate::site::SCRIPT)?;
+    let coasts = fs::read_to_string(root.join("src/globe/coasts.json"))?;
+    fs::write(
+        out.join("globe.js"),
+        format!("const COASTS={coasts};\n{}", crate::globe::PAINT),
+    )?;
     let mut xml=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n");
     let mut guide=String::from("# BurnCloud\n\n> Multiple AI models through one API. Price examples are indicative. Use the account console for actual charges. Only the preview build simulates playground requests.\n");
     let mut public = vec![String::new(), "models".into(), "pricing".into()];
@@ -427,6 +432,7 @@ mod tests {
         assert!(html.contains("world-svg"));
         assert!(html.contains("canvas"));
         assert!(html.contains("id=\"world\""));
+        assert!(html.contains("/globe.js"));
         assert!(!html.contains("wasm"));
         assert!(!html.contains("/pkg/"));
     }

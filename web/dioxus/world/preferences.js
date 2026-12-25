@@ -64,3 +64,4 @@ const appearance={
   }
 };
 appearance.set(appearance.read());
+rootEl.dataset.globe='pending';
