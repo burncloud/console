@@ -14,25 +14,41 @@ pub(super) fn styles(section: &str) -> Element {
 }
 
 const SHELL: &str = r"
-.world-art{position:absolute;inset:0;z-index:-1;pointer-events:none;display:flex;align-items:center;justify-content:flex-end;padding-inline-end:clamp(8px,4vw,72px)}
-.world-svg{width:min(62vw,640px);height:min(62vw,640px);max-height:78%;overflow:visible}
+.world-art{position:absolute;inset:0;z-index:0;pointer-events:none;display:flex;align-items:center;justify-content:center}
+.hero .mast,.hero .try{position:relative;z-index:1}
+.world-svg{width:min(78vw,420px);height:min(86vw,460px);overflow:visible}
+@media(min-width:1021px){
+  .worldslot{position:static}
+  .world-art{justify-content:flex-end;padding-inline-end:clamp(12px,5vw,80px)}
+  .world-svg{width:min(46vw,620px);height:min(52vw,680px)}
+}
 .world-sea{fill:url(#world-fill)}
 .world-halo{fill:url(#world-glow)}
-.world-land{fill:#d7ecff;fill-opacity:.88;stroke:#eef6ff;stroke-width:.6}
+.world-sea-dot{fill:#7eb6ff;opacity:.28}
+.world-land{fill:#f4fcff;opacity:1}
 .world-arc{fill:none;stroke:#9fd4ff;stroke-width:1.15;stroke-linecap:round;opacity:.9}
-.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:1;opacity:.45}
-.world-orbit.alt{stroke:#c9b6ff;opacity:.32;transform:rotate(28deg);transform-origin:200px 200px}
+.world-orbit{fill:none;stroke:#8ec4ff;stroke-width:1;opacity:.5}
+.world-orbit.alt{stroke:#c9b6ff;opacity:.36;transform:rotate(28deg);transform-origin:200px 200px}
 .world-hub{fill:#f4fbff}
 .world-origin{fill:#fff;stroke:#7ec8ff;stroke-width:2}
-:root[data-color=day] .world-land{fill:#1d4f9c;fill-opacity:.78;stroke:#163e7c}
+.world-wave{fill:none;stroke:#6aa8ff;stroke-width:1.2;opacity:.45}
+.world-wave.alt{stroke:#8b7dff;opacity:.28}
+:root[data-color=day] .world-sea{fill:#c5dbff}
+:root[data-color=day] .world-land{fill:#163e86}
+:root[data-color=day] .world-sea-dot{fill:#2f5fb8;opacity:.45}
+:root[data-color=day] .world-halo{opacity:.7}
 :root[data-color=day] .world-arc{stroke:#1f62d0}
 :root[data-color=day] .world-hub{fill:#12356f}
 #world{opacity:0}
 .hero .hero-row,.hero .try{min-height:48px}
-.hero-row [role=status]{display:flex;align-items:center;min-height:48px}
+.hero-row [role=status],.hero-row select.selectmodel{display:flex;align-items:center;justify-content:center;min-height:48px;flex:1;min-width:0;text-align:center;color:var(--text)}
+@media(max-width:700px){
+  .hero .hero-row>span{display:inline!important}
+  .hero .hero-row{display:flex;align-items:center}
+}
 @media(max-width:1020px){
-  .world-art{justify-content:center;padding:0;align-items:center}
-  .world-svg{width:min(78vw,420px);height:min(78vw,420px);max-height:100%}
+  .worldslot{position:relative}
+  .world-art{justify-content:center;padding:0}
 }
 @media(prefers-reduced-motion:no-preference){
   .world-orbit{animation:world-spin 48s linear infinite;transform-origin:200px 200px}

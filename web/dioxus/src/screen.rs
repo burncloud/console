@@ -44,6 +44,12 @@ pub fn App(locale: usize, route: String) -> Element {
             if data.classic{{hardware(st,region,&data, false)}}
          }
         if data.modal!=Popup::None{{popup(st,region,&data,&route)}}
+        if data.modal==Popup::None {
+            dialog{id:"modal",class:"region-dialog","aria-labelledby":"modal-title",
+                div{class:"pophead",h2{id:"modal-title","{region.w.region}"}button{"aria-label":region.w.close,"×"}}
+                div{class:"popbody",{lang_list(region,&route)}}
+            }
+        }
     }
 }
 pub(super) fn tint(mut st: Signal<State>, region: Region, view: &State) -> Element {

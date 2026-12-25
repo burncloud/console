@@ -1,4 +1,4 @@
-//! Server-rendered orthographic globe. The first paint includes land, orbits and city arcs.
+//! Server-rendered dotted globe. First paint includes coast lights, glow, orbits and city beacons.
 use super::{coasts, Point, Projection};
 use crate::catalog::Region;
 use std::fmt::Write as _;
@@ -7,42 +7,55 @@ fn xy(point: Point) -> (f64, f64) {
     (200.0 + point.0, 200.0 - point.1)
 }
 
-fn coast_path(map: Projection) -> String {
+fn inside(lon: f64, lat: f64, rings: &[Vec<i16>]) -> bool {
+    rings.iter().any(|ring| {
+        let mut hit = false;
+        let pts = ring.as_chunks::<2>().0;
+        let mut prev = pts.last().copied().unwrap_or([0, 0]);
+        for cur in pts {
+            let (x1, y1) = (f64::from(prev[0]) / 100.0, f64::from(prev[1]) / 100.0);
+            let (x2, y2) = (f64::from(cur[0]) / 100.0, f64::from(cur[1]) / 100.0);
+            if (y1 > lat) != (y2 > lat) {
+                let at = (x2 - x1) * (lat - y1) / (y2 - y1 + f64::EPSILON) + x1;
+                if lon < at {
+                    hit = !hit;
+                }
+            }
+            prev = *cur;
+        }
+        hit
+    })
+}
+
+fn dots(map: Projection) -> String {
     let Ok(rings) = coasts() else {
         return String::new();
     };
-    let mut path = String::new();
-    for ring in rings {
-        let mut drawing = false;
-        let mut last = (0.0, 0.0);
-        for cell in ring.as_chunks::<2>().0 {
-            let ((x, y), depth) =
-                map.project((f64::from(cell[0]) / 100.0, f64::from(cell[1]) / 100.0));
-            if depth < 0.0 {
-                if drawing {
-                    path.push('Z');
-                }
-                drawing = false;
-                continue;
+    let mut marks = String::new();
+    let mut lat = -80.0;
+    while lat <= 80.0 {
+        let mut lon = -180.0;
+        while lon < 180.0 {
+            let ((x, y), depth) = map.project((lon, lat));
+            if depth > 0.08 {
+                let land = inside(lon, lat, &rings);
+                let (sx, sy) = xy((x, y));
+                let radius = if land { 1.55 } else { 0.38 };
+                let class = if land { "world-land" } else { "world-sea-dot" };
+                let _ = write!(
+                    marks,
+                    "<circle class=\"{class}\" cx=\"{sx:.1}\" cy=\"{sy:.1}\" r=\"{radius:.2}\"/>"
+                );
             }
-            let point = xy((x, y));
-            if drawing && (point.0 - last.0).hypot(point.1 - last.1) > 48.0 {
-                path.push('Z');
-                drawing = false;
-            }
-            if drawing {
-                let _ = write!(path, "L{:.1} {:.1}", point.0, point.1);
-            } else {
-                let _ = write!(path, "M{:.1} {:.1}", point.0, point.1);
-                drawing = true;
-            }
-            last = point;
+            lon += if land_step(lat) { 2.4 } else { 3.2 };
         }
-        if drawing {
-            path.push('Z');
-        }
+        lat += 2.6;
     }
-    path
+    marks
+}
+
+fn land_step(lat: f64) -> bool {
+    lat.abs() < 72.0
 }
 
 fn arc_path(map: Projection, hub: Point) -> String {
@@ -59,13 +72,13 @@ fn arc_path(map: Projection, hub: Point) -> String {
     path
 }
 
-fn dots(map: Projection) -> String {
+fn beacons(map: Projection) -> String {
     let mut marks = String::new();
     let (origin, _) = map.project(map.origin);
     let (ox, oy) = xy(origin);
     let _ = write!(
         marks,
-        "<circle class=\"world-origin\" cx=\"{ox:.1}\" cy=\"{oy:.1}\" r=\"4.2\"/>"
+        "<circle class=\"world-origin\" cx=\"{ox:.1}\" cy=\"{oy:.1}\" r=\"3.6\"/>"
     );
     for hub in map.hubs {
         let (point, depth) = map.project(hub);
@@ -75,7 +88,7 @@ fn dots(map: Projection) -> String {
         let (hx, hy) = xy(point);
         let _ = write!(
             marks,
-            "<circle class=\"world-hub\" cx=\"{hx:.1}\" cy=\"{hy:.1}\" r=\"2.4\"/>"
+            "<circle class=\"world-hub\" cx=\"{hx:.1}\" cy=\"{hy:.1}\" r=\"2.1\"/>"
         );
     }
     marks
@@ -101,11 +114,11 @@ pub(crate) fn markup(region: Region) -> String {
         return String::new();
     };
     let map = Projection::new(region.code, (lon, lat));
-    let land = coast_path(map);
-    let routes = arcs(map);
-    let cities = dots(map);
     format!(
-        "<svg id=\"globe\" class=\"world-svg\" viewBox=\"0 0 400 400\" role=\"img\" aria-hidden=\"true\" focusable=\"false\"><defs><radialGradient id=\"world-fill\" cx=\"38%\" cy=\"32%\" r=\"70%\"><stop offset=\"0%\" stop-color=\"#9fd0ff\"/><stop offset=\"42%\" stop-color=\"#2d6fe0\"/><stop offset=\"100%\" stop-color=\"#0b1d44\"/></radialGradient><radialGradient id=\"world-glow\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"70%\" stop-color=\"#4d8dff\" stop-opacity=\"0\"/><stop offset=\"100%\" stop-color=\"#7eb6ff\" stop-opacity=\".55\"/></radialGradient><clipPath id=\"world-clip\"><circle cx=\"200\" cy=\"200\" r=\"148\"/></clipPath></defs><ellipse class=\"world-orbit\" cx=\"200\" cy=\"200\" rx=\"188\" ry=\"62\" /><ellipse class=\"world-orbit alt\" cx=\"200\" cy=\"200\" rx=\"168\" ry=\"78\" /><circle class=\"world-halo\" cx=\"200\" cy=\"200\" r=\"168\"/><circle class=\"world-sea\" cx=\"200\" cy=\"200\" r=\"148\"/><g clip-path=\"url(#world-clip)\"><path class=\"world-land\" d=\"{land}\"/></g><path class=\"world-arc\" d=\"{routes}\"/>{cities}</svg>"
+        "<svg id=\"globe\" class=\"world-svg\" viewBox=\"0 0 400 460\" role=\"img\" aria-hidden=\"true\" focusable=\"false\"><defs><radialGradient id=\"world-fill\" cx=\"36%\" cy=\"30%\" r=\"72%\"><stop offset=\"0%\" stop-color=\"#123a86\"/><stop offset=\"55%\" stop-color=\"#07183f\"/><stop offset=\"100%\" stop-color=\"#030b22\"/></radialGradient><radialGradient id=\"world-glow\" cx=\"50%\" cy=\"50%\" r=\"50%\"><stop offset=\"62%\" stop-color=\"#4d8dff\" stop-opacity=\"0\"/><stop offset=\"100%\" stop-color=\"#8fd0ff\" stop-opacity=\".7\"/></radialGradient><filter id=\"world-soft\"><feGaussianBlur stdDeviation=\"1.4\"/></filter><clipPath id=\"world-clip\"><circle cx=\"200\" cy=\"200\" r=\"148\"/></clipPath></defs><ellipse class=\"world-orbit\" cx=\"200\" cy=\"200\" rx=\"188\" ry=\"62\"/><ellipse class=\"world-orbit alt\" cx=\"200\" cy=\"200\" rx=\"168\" ry=\"78\"/><circle class=\"world-halo\" cx=\"200\" cy=\"200\" r=\"168\"/><circle class=\"world-sea\" cx=\"200\" cy=\"200\" r=\"148\"/><g clip-path=\"url(#world-clip)\">{}</g><path class=\"world-arc\" d=\"{}\"/>{}<path class=\"world-wave\" d=\"M8 392 C 70 360, 120 430, 190 404 S 310 360, 392 398\"/><path class=\"world-wave alt\" d=\"M0 418 C 80 386, 140 448, 210 420 S 330 378, 400 416\"/></svg>",
+        dots(map),
+        arcs(map),
+        beacons(map)
     )
 }
 
@@ -122,6 +135,7 @@ mod tests {
             assert!(svg.contains("world-land"), "{}", region.code);
             assert!(svg.contains("world-origin"), "{}", region.code);
             assert!(svg.contains("world-arc"), "{}", region.code);
+            assert!(svg.contains("world-wave"), "{}", region.code);
             assert!(!svg.contains("NaN"), "{}", region.code);
         }
     }

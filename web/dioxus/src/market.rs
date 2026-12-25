@@ -172,10 +172,8 @@ pub fn load(mut st: Signal<State>, path: String) {
     });
 }
 pub fn status(r: Region, s: &State) -> &'static str {
-    if s.market.error {
+    if s.market.error || s.market.current().is_none() {
         r.w.reload
-    } else if s.market.current().is_none() {
-        r.w.available
     } else {
         ""
     }
@@ -279,7 +277,6 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         return rsx! {section{class:"page",id:"catalog-page",
             {heading(title,"BURNCLOUD")}
             p{role:"status",id:"catalog-status","{w.available}"}
-            p{class:"subtext","{w.reload}"}
             a{class:"link",href:r.href(path),"{w.refresh}"}
         }};
     };
@@ -396,6 +393,23 @@ mod tests {
                 format!("{}?model=m%26plan%3Dquality", r.href("console/play"))
             );
         }
+    }
+    #[test]
+    fn empty_catalog_page_keeps_one_status_and_a_refresh_link() {
+        #[component]
+        fn EmptyModels() -> Element {
+            let st = use_signal(crate::catalog::State::default);
+            let html = page(st, crate::catalog::REGIONS[1], &st.read(), "models");
+            html
+        }
+        let html = dioxus_ssr::render_element(rsx! { EmptyModels {} });
+        assert!(html.contains("id=\"catalog-status\""));
+        assert_eq!(
+            html.matches(crate::catalog::REGIONS[1].w.available).count(),
+            1
+        );
+        assert!(!html.contains(crate::catalog::REGIONS[1].w.reload));
+        assert!(html.contains(crate::catalog::REGIONS[1].w.refresh));
     }
     #[test]
     fn bad_quotes_never_fall_back_to_demo() {

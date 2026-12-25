@@ -212,6 +212,11 @@ fn document(index: usize, p: &str) -> Element {
                "data-error":r.w.api_error,"data-retry":r.w.retry,"data-login":r.w.login,
                "data-register":r.w.register,"data-logout":r.w.logout,"data-copy":r.w.copy,
                "data-copied":r.w.copied,"data-trial":r.w.trial,"data-estimate":r.w.estimate,
+               "data-uncached":r.w.uncached,"data-cached":r.w.cached,"data-output":r.w.output,
+               "data-model":r.w.model,"data-rate":r.w.rate,"data-disclaimer":r.w.disclaimer,
+               "data-funds":r.w.funds,"data-held":r.w.held,"data-spend":r.w.spend,
+               "data-create":r.w.create_key,"data-key":r.w.key_label,"data-message":r.w.message,
+               "data-send":r.w.send,"data-refresh":r.w.refresh,
                if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }
@@ -384,6 +389,30 @@ mod tests {
                 assert!(!html.contains(marker), "{slug} {marker}");
             }
         }
+    }
+
+    #[test]
+    fn empty_models_and_pricing_keep_a_single_status() {
+        for slug in ["models", "pricing"] {
+            let html = dioxus_ssr::render_element(document(1, slug));
+            assert!(html.contains("id=\"catalog-page\""), "{slug}");
+            assert!(
+                html.contains(&format!(
+                    "id=\"catalog-status\" role=\"status\">{}</p>",
+                    REGIONS[1].w.available
+                )) || html.contains(REGIONS[1].w.available),
+                "{slug}"
+            );
+            assert_eq!(html.matches("id=\"catalog-status\"").count(), 1, "{slug}");
+            assert!(
+                !html.contains(&format!("<p class=\"subtext\">{}</p>", REGIONS[1].w.reload)),
+                "{slug}"
+            );
+        }
+        let script = crate::site::SCRIPT;
+        assert!(script.contains("fillPricing"));
+        assert!(script.contains("text('uncached')"));
+        assert!(script.contains("price-table rates"));
     }
 
     #[test]

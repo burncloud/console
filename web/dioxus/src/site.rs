@@ -51,20 +51,9 @@ function menu(){
   dialog('site-menu',document.getElementById('locale')?.getAttribute('aria-label')||'BurnCloud',nav);
 }
 function languages(){
-  const nav=document.createElement('nav');
-  nav.className='menu-list regions';
-  document.querySelectorAll('link[rel=alternate][hreflang]').forEach(link=>{
-    if(link.hreflang==='x-default')return;
-    const a=document.createElement('a');
-    a.href=new URL(link.href).pathname;
-    a.hreflang=link.hreflang;
-    a.lang=link.hreflang;
-    a.innerHTML='<strong>'+link.hreflang+'</strong>';
-    if(link.hreflang===root.lang)a.setAttribute('aria-current','page');
-    a.onclick=()=>{try{localStorage.setItem('bc26:language',(link.hreflang.split('-')[0]==='zh'?(link.hreflang.toLowerCase().includes('tw')||link.hreflang.toLowerCase().includes('hant')?'zh-tw':'zh-cn'):link.hreflang.split('-')[0].toLowerCase()))}catch{}};
-    nav.append(a);
-  });
-  dialog('site-locale',document.getElementById('locale')?.textContent||'Language',nav);
+  const modal=document.getElementById('modal');
+  if(modal&&!modal.open)modal.showModal();
+  modal?.querySelector('.pophead button')?.addEventListener('click',()=>modal.close());
 }
 function theme(){
   const next=root.dataset.color==='day'?'false,false,false':'false,true,false';
@@ -81,9 +70,15 @@ function copyButtons(){
   });
 }
 function docsTabs(){
-  document.querySelectorAll('.codebar .tabs button').forEach(button=>{
-    button.addEventListener('click',()=>{
-      button.parentElement.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+  document.querySelectorAll('.codebar .tabs').forEach(tabs=>{
+    const snippet=tabs.closest('.snippet');
+    tabs.querySelectorAll('button').forEach((button,index)=>{
+      button.addEventListener('click',()=>{
+        tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+        snippet?.querySelectorAll('pre[data-sample]').forEach(pre=>{
+          pre.hidden=pre.dataset.sample!==String(index);
+        });
+      });
     });
   });
 }
@@ -109,7 +104,7 @@ function fillHome(offers){
   const trial=document.querySelector('.try .primary');
   if(!status)return;
   if(!offers.length){
-    status.textContent=text('available');
+    status.textContent=text('reload');
     if(trial)trial.disabled=true;
     return;
   }
@@ -137,6 +132,58 @@ function fillHome(offers){
     };
   });
 }
+function tariff(offer){
+  const box=document.createElement('div');
+  box.className='tariff';
+  [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key,label])=>{
+    const span=document.createElement('span');
+    span.append(document.createTextNode((text(label)||label)+' '));
+    const value=document.createElement('b');
+    value.dir='ltr';
+    value.textContent=rate(offer,key);
+    span.append(value);
+    box.append(span);
+  });
+  return box;
+}
+function fillPricing(page,offers){
+  page.id='pricing-page';
+  page.replaceChildren();
+  const heading=document.createElement('div');
+  heading.className='heading';
+  heading.innerHTML='<h1></h1>';
+  heading.querySelector('h1').textContent=document.querySelector('h1')?.textContent||text('rate');
+  const table=document.createElement('table');
+  table.className='price-table rates';
+  table.innerHTML='<thead><tr><th></th><th></th><th></th><th></th></tr></thead><tbody></tbody>';
+  const heads=table.querySelectorAll('th');
+  [text('model'),text('uncached'),text('cached'),text('output')].forEach((label,i)=>{heads[i].textContent=label});
+  offers.forEach((offer,index)=>{
+    const row=document.createElement('tr');
+    if(index===0)row.className='active';
+    const name=document.createElement('td');
+    name.innerHTML='<button dir="ltr"></button>';
+    name.querySelector('button').textContent=offer.id;
+    row.append(name);
+    [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key,label])=>{
+      const cell=document.createElement('td');
+      cell.innerHTML='<span class="rate-label" aria-hidden="true"></span><bdi dir="ltr"></bdi>';
+      cell.querySelector('.rate-label').textContent=text(label);
+      cell.querySelector('bdi').textContent=rate(offer,key);
+      row.append(cell);
+    });
+    table.querySelector('tbody').append(row);
+  });
+  const note=document.createElement('p');
+  note.className='subtext';
+  note.textContent=text('disclaimer');
+  const title=document.createElement('h2');
+  title.textContent=text('rate');
+  const scroll=document.createElement('div');
+  scroll.className='price-scroll';
+  scroll.append(table);
+  page.append(heading,note,title,scroll);
+}
 function fillMarket(offers){
   const page=document.getElementById('catalog-page')||document.querySelector('section.page');
   if(!page||!route.startsWith('models')&&route!=='pricing')return;
@@ -146,7 +193,7 @@ function fillMarket(offers){
     return;
   }
   if(route==='pricing'){
-    page.querySelector('#catalog-status')?.remove();
+    fillPricing(page,offers);
     return;
   }
   if(route.startsWith('models/'))return;
@@ -156,21 +203,14 @@ function fillMarket(offers){
   offers.forEach(offer=>{
     const article=document.createElement('article');
     article.className='model-card';
-    article.innerHTML='<div class="card-title"><h2 dir="ltr"></h2></div><div class="tariff"></div><div class="card-acts"></div>';
+    article.innerHTML='<div class="card-title"><h2 dir="ltr"></h2></div><div class="card-acts"></div>';
     article.querySelector('h2').textContent=offer.id;
-    const tariff=article.querySelector('.tariff');
-    [['input','uncached'],['cached_input','cached'],['output','output']].forEach(([key])=>{
-      const span=document.createElement('span');
-      span.innerHTML='<b dir="ltr"></b>';
-      span.querySelector('b').textContent=rate(offer,key);
-      tariff.append(span);
-    });
-    const acts=article.querySelector('.card-acts');
+    article.insertBefore(tariff(offer),article.querySelector('.card-acts'));
     const trial=document.createElement('a');
     trial.className='outline';
     trial.href=localePath('console/play')+'?model='+encodeURIComponent(offer.id);
-    trial.textContent=text('trial')||'Try';
-    acts.append(trial);
+    trial.textContent=text('trial');
+    article.querySelector('.card-acts').append(trial);
     cards.append(article);
   });
   page.querySelector('#catalog-status')?.replaceWith(cards);
@@ -236,89 +276,85 @@ function signedOut(){
   return document.querySelector('.signed-out');
 }
 async function loadConsole(user){
-  const page=document.querySelector('section.page');
+  document.querySelector('.signed-out')?.setAttribute('hidden','');
+  const page=document.getElementById('console-app');
   if(!page)return;
-  page.classList.remove('signed-out','pending');
-  page.innerHTML='<div class="heading"><h1></h1></div><div class="banner"><bdi class="customer-name"></bdi><span role="status"></span><button class="link" type="button" id="logout"></button></div><div class="pane"><nav class="side"></nav><div class="dash" id="dash"></div></div>';
-  page.querySelector('h1').textContent=document.querySelector('#top .console-link')?.textContent||'Console';
-  page.querySelector('.customer-name').textContent=user.username||'';
-  page.querySelector('#logout').textContent=text('logout');
-  const side=page.querySelector('.side');
-  ['console','console/play','console/usage','console/keys','console/profile'].forEach(slug=>{
-    const a=document.createElement('a');
-    a.href=localePath(slug);
-    a.textContent=slug==='console'?(document.querySelector('#top .console-link')?.textContent||slug):slug.split('/').pop();
-    if(slug===route)a.setAttribute('aria-current','page');
-    side.append(a);
-  });
+  page.hidden=false;
+  page.querySelector('#console-user').textContent=user.username||'';
   page.querySelector('#logout').onclick=async()=>{
     await api('/console/v1/session','DELETE',{},user.csrf);
     location.assign(localePath('login'));
   };
-  const dash=page.querySelector('#dash');
   if(route==='console/keys'){
     const keys=await api('/console/v1/keys?page=0');
-    const create=document.createElement('button');
-    create.className='primary';
-    create.textContent=text('register')? (document.querySelector('h1')?.textContent||'Create') : 'Create';
-    create.onclick=async()=>{
+    const list=page.querySelector('#key-list');
+    page.querySelector('#create-key').onclick=async()=>{
       const issued=await api('/console/v1/keys','POST',{},user.csrf);
       const secret=issued.data?.plaintext||issued.data?.key;
       if(secret){
         const box=document.createElement('div');
         box.className='prompt';
         box.innerHTML='<p></p><code dir="ltr"></code>';
+        box.querySelector('p').textContent=text('create');
         box.querySelector('code').textContent=secret;
-        dash.prepend(box);
+        list.prepend(box);
       }
-      loadConsole(user);
     };
-    dash.append(create);
     (keys.data?.keys||[]).forEach(item=>{
       const row=document.createElement('div');
       row.className='table-head key-actions';
       row.innerHTML='<details><summary></summary><code dir="ltr"></code></details>';
       row.querySelector('summary').textContent=(item.prefix||'')+'… · '+(item.status||'');
       row.querySelector('code').textContent=item.key_id||'';
-      dash.append(row);
+      list.append(row);
     });
     return;
   }
   if(route==='console/profile'){
     const pref=await api('/console/v1/settings/customer-type');
-    dash.innerHTML='<h2></h2><div class="model-id account-id"><code dir="ltr"></code></div><div class="tabs preferences"></div>';
-    dash.querySelector('h2').textContent=document.querySelector('#top .console-link')?.textContent||'Settings';
-    dash.querySelector('code').textContent=user.account||'';
-    ['cheapest','stable','quality'].forEach(choice=>{
+    page.querySelector('#console-account').textContent=user.account||'';
+    const box=page.querySelector('#pref-list');
+    const names=[box.dataset.cheap,box.dataset.stable,box.dataset.quality];
+    ['cheapest','stable','quality'].forEach((choice,index)=>{
       const button=document.createElement('button');
       button.type='button';
-      button.textContent=choice;
+      button.textContent=names[index]||choice;
       button.setAttribute('aria-pressed',String(pref.data?.customer_type===choice));
       button.onclick=async()=>{
         await api('/console/v1/settings/customer-type','PUT',{customer_type:choice},user.csrf);
-        loadConsole(user);
+        location.reload();
       };
-      dash.querySelector('.preferences').append(button);
+      box.append(button);
     });
     return;
   }
   if(route==='console/play'){
     const catalogReply=await api('/console/v1/catalog');
     const offers=parseCatalog(catalogReply.data);
-    const model=new URL(location.href).searchParams.get('model')||offers[0]?.id||'';
-    dash.innerHTML='<label>API key <input id="play-key" type="password" maxlength="97" autocomplete="off"></label><label>Prompt <textarea id="play-prompt" rows="4" maxlength="8192"></textarea></label><label><input id="billable" type="checkbox"> OK</label><button class="primary" id="play-send" type="button"></button><pre id="play-answer"></pre>';
-    dash.querySelector('#play-send').textContent=text('trial')||'Send';
-    dash.querySelector('#play-send').onclick=async()=>{
-      const key=dash.querySelector('#play-key');
-      const prompt=dash.querySelector('#play-prompt').value;
-      if(!dash.querySelector('#billable').checked||!key.value||!prompt.trim()||!model)return;
-      const reply=await api('/console/v1/play','POST',{key:key.value,model,prompt,max_tokens:256},user.csrf);
+    const select=document.createElement('select');
+    select.className='selectmodel';
+    select.id='model';
+    offers.forEach(offer=>{
+      const option=document.createElement('option');
+      option.value=offer.id;
+      option.textContent=offer.id;
+      select.append(option);
+    });
+    const chosen=new URL(location.href).searchParams.get('model');
+    if(chosen)select.value=chosen;
+    page.querySelector('#play-model')?.append(select);
+    const funds=await api('/console/v1/balance');
+    if(funds.data?.available!=null)page.querySelector('#play-funds').textContent=text('funds')+' · '+money(funds.data.available);
+    page.querySelector('#play-send').onclick=async()=>{
+      const key=page.querySelector('#play-key');
+      const prompt=page.querySelector('#play-prompt').value;
+      if(!page.querySelector('#billable').checked||!key.value||!prompt.trim()||!select.value)return;
+      const reply=await api('/console/v1/play','POST',{key:key.value,model:select.value,prompt,max_tokens:256},user.csrf);
       key.value='';
-      dash.querySelector('#play-answer').textContent=reply.data?.answer||text('error');
+      page.querySelector('#play-answer').textContent=reply.data?.answer||text('error');
     };
     return;
   }
-  const offset=-new Date().getTimezoneOffset();
   const now=Date.now();
   const since=now-7*86400000;
   const [balance,usage,ledger]=await Promise.all([
@@ -326,22 +362,16 @@ async function loadConsole(user){
     api('/console/v1/usage?since='+since+'&until='+now),
     api('/console/v1/ledger?since='+since+'&until='+now+'&limit=50')
   ]);
-  dash.innerHTML='<div class="stats"></div><div class="facts"></div><div class="records"></div>';
-  const stats=dash.querySelector('.stats');
-  [['available',balance.data?.available],['held',balance.data?.held],['spend',usage.data?.amount]].forEach(([label,value])=>{
-    const cell=document.createElement('div');
-    cell.innerHTML='<small></small><b dir="ltr"></b>';
-    cell.querySelector('small').textContent=label;
-    cell.querySelector('b').textContent=value==null?'—':money(value);
-    stats.append(cell);
-  });
-  (ledger.data?.entries||ledger.data?.ledger||[]).forEach(item=>{
+  if(balance.data?.available!=null)page.querySelector('#stat-funds').textContent=money(balance.data.available);
+  if(balance.data?.held!=null)page.querySelector('#stat-held').textContent=money(balance.data.held);
+  if(usage.data?.amount!=null)page.querySelector('#stat-spend').textContent=money(usage.data.amount);
+  (ledger.data?.entries||[]).forEach(item=>{
     const details=document.createElement('details');
     details.innerHTML='<summary><bdi></bdi><bdi></bdi></summary><code dir="ltr"></code>';
     details.querySelector('summary bdi').textContent=(item.kind||'')+' · '+(item.model||'—');
     details.querySelectorAll('summary bdi')[1].textContent=money(item.amount||0);
     details.querySelector('code').textContent=String(item.reference||'');
-    dash.querySelector('.records').append(details);
+    page.querySelector('#ledger')?.append(details);
   });
 }
 async function bootConsole(){
@@ -398,5 +428,9 @@ mod tests {
         assert!(SCRIPT.contains("/console/v1/catalog"));
         assert!(SCRIPT.contains("/console/v1/session"));
         assert!(SCRIPT.contains("credentials:'same-origin'"));
+        assert!(SCRIPT.contains("fillPricing"));
+        assert!(SCRIPT.contains("data-sample"));
+        assert!(SCRIPT.contains("console-app"));
+        assert!(SCRIPT.contains("text('uncached')"));
     }
 }
