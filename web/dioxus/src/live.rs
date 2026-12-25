@@ -3,8 +3,14 @@ mod chat;
 pub(crate) mod identity;
 pub(crate) mod labels;
 mod usage;
-pub(crate) fn receipt(r: Region) -> &'static str { labels::labels(r).receipt }
-pub(crate) fn charge(r: Region) -> &'static str { chat::charge(r) }
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn receipt(r: Region) -> &'static str {
+    labels::labels(r).receipt
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn charge(r: Region) -> &'static str {
+    chat::charge(r)
+}
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now, replace};
 use burncloud_console_web::{
@@ -267,8 +273,17 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         }
         data
     });
-    let path = route.clone();
+    let mut path = use_signal(|| route.clone());
+    let mut place = use_signal(|| locale);
+    if path() != route {
+        path.set(route.clone());
+    }
+    if place() != locale {
+        place.set(locale);
+    }
     use_effect(move || {
+        let path = path();
+        let r = REGIONS[place()];
         if path.starts_with("console") {
             mark_auth("pending");
             load(session, r, &path);
