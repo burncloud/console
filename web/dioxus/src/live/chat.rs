@@ -95,7 +95,7 @@ fn submit(mut session: Signal<Session>, st: Signal<State>) {
     });
 }
 
-fn charge(r: Region) -> &'static str {
+pub(crate) fn charge(r: Region) -> &'static str {
     match r.code {
         "zh-cn" => "我确认按实际用量从本账户扣费",
         "zh-tw" => "我確認依實際用量從本帳戶扣費",

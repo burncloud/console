@@ -16,60 +16,12 @@ async function api(path,method='GET',body,csrf){
   try{data=raw?JSON.parse(raw):null}catch{data=null}
   return {ok:reply.ok,status:reply.status,data,raw};
 }
-function dialog(id,title,body){
-  let node=document.getElementById(id);
-  if(!node){
-    node=document.createElement('dialog');
-    node.id=id;
-    node.innerHTML='<div class="pophead"><h2></h2><button type="button" aria-label="close">×</button></div><div class="popbody"></div>';
-    document.body.append(node);
-    node.querySelector('button').onclick=()=>node.close();
-  }
-  node.querySelector('h2').textContent=title;
-  node.querySelector('.popbody').replaceChildren(body);
-  if(!node.open)node.showModal();
-}
-function menu(){
-  const nav=document.createElement('nav');
-  nav.className='menu-list main-links';
-  document.querySelectorAll('#top .nav a, #top .login, #top .reg, #top .console-link').forEach(link=>{
-    const a=link.cloneNode(true);
-    nav.append(a);
-  });
-  dialog('site-menu',document.getElementById('locale')?.getAttribute('aria-label')||'BurnCloud',nav);
-}
-function languages(){
-  const modal=document.getElementById('modal');
-  if(modal&&!modal.open)modal.showModal();
-  modal?.querySelector('.pophead button')?.addEventListener('click',()=>modal.close());
-}
-function theme(){
-  const next=root.dataset.color==='day'?'false,false,false':'false,true,false';
-  try{localStorage.setItem('bc26:appearance',next)}catch{}
-  if(typeof appearance!=='undefined')appearance.set(next);
-}
-function copyButtons(){
-  document.querySelectorAll('.baseurl button, .codebar button, .account-id button').forEach(button=>{
-    button.addEventListener('click',async()=>{
-      const host=button.closest('.baseurl,.snippet,.account-id,.model-id');
-      const value=host?.querySelector('code,pre')?.textContent||'';
-      try{await navigator.clipboard.writeText(value);button.textContent=text('copied')||button.textContent}catch{window.prompt(text('copy')||'Copy',value)}
-    });
-  });
-}
-function docsTabs(){
-  document.querySelectorAll('.codebar .tabs').forEach(tabs=>{
-    const snippet=tabs.closest('.snippet');
-    tabs.querySelectorAll('button').forEach((button,index)=>{
-      button.addEventListener('click',()=>{
-        tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-        snippet?.querySelectorAll('pre[data-sample]').forEach(pre=>{
-          pre.hidden=pre.dataset.sample!==String(index);
-        });
-      });
-    });
-  });
-}
+function dialog(id,title,body){let node=document.getElementById(id);if(!node){node=document.createElement('dialog');node.id=id;node.innerHTML='<div class="pophead"><h2></h2><button type="button" aria-label="close">×</button></div><div class="popbody"></div>';document.body.append(node);node.querySelector('button').onclick=()=>node.close()}node.querySelector('h2').textContent=title;node.querySelector('.popbody').replaceChildren(body);if(!node.open)node.showModal()}
+function menu(){const nav=document.createElement('nav');nav.className='menu-list main-links';document.querySelectorAll('#top .nav a, #top .login, #top .reg, #top .console-link').forEach(link=>nav.append(link.cloneNode(true)));dialog('site-menu',document.getElementById('locale')?.getAttribute('aria-label')||'BurnCloud',nav)}
+function languages(){const modal=document.getElementById('modal');if(modal&&!modal.open)modal.showModal();modal?.querySelector('.pophead button')?.addEventListener('click',()=>modal.close())}
+function theme(){const next=root.dataset.color==='day'?'false,false,false':'false,true,false';try{localStorage.setItem('bc26:appearance',next)}catch{}if(typeof appearance!=='undefined')appearance.set(next)}
+function copyButtons(){document.querySelectorAll('.baseurl button, .codebar button, .account-id button').forEach(button=>button.addEventListener('click',async()=>{const value=button.closest('.baseurl,.snippet,.account-id,.model-id')?.querySelector('code,pre')?.textContent||'';try{await navigator.clipboard.writeText(value);button.textContent=text('copied')||button.textContent}catch{window.prompt(text('copy')||'Copy',value)}}))}
+function docsTabs(){document.querySelectorAll('.codebar .tabs').forEach(tabs=>{const snippet=tabs.closest('.snippet');tabs.querySelectorAll('button').forEach((button,index)=>button.addEventListener('click',()=>{tabs.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));snippet?.querySelectorAll('pre[data-sample]').forEach(pre=>{pre.hidden=pre.dataset.sample!==String(index)})}))})}
 function parseCatalog(data){
   const map=new Map();
   for(const row of Array.isArray(data?.prices)?data.prices:[]){
@@ -258,29 +210,82 @@ async function session(){
   const reply=await api(route==='ops'?'/ops/v1/session':'/console/v1/session');
   return reply.ok?reply.data:null;
 }
+function statusLabel(status){return status==='active'?text('enabled'):status==='disabled'?text('disabled'):status==='revoked'?text('revoked'):status||''}
+function when(ms){return ms?new Date(Number(ms)).toLocaleString():''}
+function pager(node,prev,next){if(!node)return;node.replaceChildren();[['←',prev],['→',next]].forEach(([label,fn])=>{if(!fn)return;const button=document.createElement('button');button.className='outline';button.type='button';button.textContent=label;button.onclick=fn;node.append(button)})}
+function note(list,message,secret){list.insertAdjacentHTML('afterbegin',secret?'<div class="prompt"><p></p><code dir="ltr"></code></div>':'<p role="alert"></p>');list.firstElementChild.querySelector('p')?list.firstElementChild.querySelector('p').textContent=message:list.firstElementChild.textContent=message;if(secret)list.firstElementChild.querySelector('code').textContent=secret}
+async function loadKeys(user,pageNo){
+  const page=document.getElementById('console-app'),list=page.querySelector('#key-list'),confirm=page.querySelector('#key-confirm');
+  const keys=await api('/console/v1/keys?page='+pageNo);
+  list.replaceChildren();confirm.hidden=true;
+  if(!keys.ok){list.textContent=text('error');return}
+  (keys.data?.keys||[]).forEach(item=>{
+    list.insertAdjacentHTML('beforeend','<div class="table-head key-actions"><details><summary></summary><code dir="ltr"></code><p></p></details></div>');
+    const row=list.lastElementChild;
+    row.querySelector('summary').textContent=(item.prefix||'')+'… · '+statusLabel(item.status);
+    row.querySelector('code').textContent=item.key_id||'';
+    row.querySelector('p').textContent=when(item.created_at);
+    if(item.status!=='active')return;
+    [[true,text('disable')],[false,text('revoke')]].forEach(([disable,title])=>{
+      const button=document.createElement('button');button.className='link';button.type='button';button.textContent=title;
+      button.onclick=()=>{
+        confirm.hidden=false;confirm.replaceChildren();
+        confirm.insertAdjacentHTML('beforeend','<h2></h2><label dir="ltr"><input maxlength="8" autocomplete="off"></label><div class="actions"><button class="primary" type="button"></button><button class="outline" type="button"></button></div>');
+        confirm.querySelector('h2').textContent=title;confirm.querySelector('label').prepend((item.prefix||'')+' → ');
+        const input=confirm.querySelector('input'),go=confirm.querySelector('.primary');
+        go.textContent=text('confirm');go.disabled=true;confirm.querySelector('.outline').textContent=text('close');
+        confirm.querySelector('.outline').onclick=()=>{confirm.hidden=true};
+        input.oninput=()=>{go.disabled=input.value!==item.prefix};
+        go.onclick=async()=>{if(input.value!==item.prefix)return;const reply=await api('/console/v1/keys/'+(disable?'disable':'revoke'),'POST',{key_id:item.key_id,prefix:item.prefix},user.csrf);if(!reply.ok){note(list,text('error'));return}await loadKeys(user,pageNo)};
+      };
+      row.append(button);
+    });
+  });
+  pager(page.querySelector('#key-pager'),pageNo>0?()=>loadKeys(user,pageNo-1):null,keys.data?.has_next?()=>loadKeys(user,pageNo+1):null);
+}
+async function issueKey(user){
+  const list=document.querySelector('#key-list'),features=await api('/console/v1/features');
+  let issued;
+  if(features.data?.identity_v2){
+    const operation=crypto.randomUUID();
+    issued=await api('/console/v2/keys','POST',{operation},user.csrf);
+    if(!issued.ok||!(issued.data?.plaintext||issued.data?.key)){
+      const receipt=await api('/console/v2/keys/receipt','POST',{operation},user.csrf);
+      await loadKeys(user,0);
+      note(list,receipt.data?.key_id?text('receipt'):text('error'),receipt.data?.key_id||'');
+      list.firstElementChild.id='receipt';
+      return;
+    }
+  }else issued=await api('/console/v1/keys','POST',{},user.csrf);
+  const secret=issued.data?.plaintext||issued.data?.key;
+  if(!secret){note(list,text('error'));return}
+  note(list,text('create'),secret);
+}
+async function loadLedger(page,since,until,cursor,stack){
+  const ledger=await api('/console/v1/ledger?since='+since+'&until='+until+'&limit=50'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+  const box=page.querySelector('#ledger');box.replaceChildren();
+  if(!ledger.ok){box.textContent=text('error');return}
+  (ledger.data?.entries||[]).forEach(item=>{
+    box.insertAdjacentHTML('beforeend','<details><summary><bdi></bdi><bdi></bdi></summary><code dir="ltr"></code></details>');
+    const details=box.lastElementChild;
+    details.querySelector('summary bdi').textContent=(item.kind||'')+' · '+(item.model||'—');
+    details.querySelectorAll('summary bdi')[1].textContent=money(item.amount||0);
+    details.querySelector('code').textContent=(when(item.at)?when(item.at)+' · ':'')+String(item.reference||'');
+    [['uncached',item.input_tokens],['cached',item.cached_input_tokens],['output',item.output_tokens]].forEach(([label,count])=>{if(count==null)return;details.insertAdjacentHTML('beforeend','<p></p>');details.lastElementChild.textContent=text(label)+' · '+count});
+  });
+  const next=ledger.data?.next_cursor;
+  pager(page.querySelector('#ledger-pager'),stack.length?()=>{const prev=stack.pop();loadLedger(page,since,until,prev,stack)}:null,next?()=>{stack.push(cursor||'');loadLedger(page,since,until,next,stack)}:null);
+}
 async function loadConsole(user){
   document.querySelector('.signed-out')?.setAttribute('hidden','');
   const page=document.getElementById('console-app');
   if(!page)return;
   page.hidden=false;
   page.querySelector('#console-user').textContent=user.username||'';
-    page.querySelector('#logout').onclick=async()=>{await api('/console/v1/session','DELETE',{},user.csrf);location.assign(localePath('login'))};
+  page.querySelector('#logout').onclick=async()=>{await api('/console/v1/session','DELETE',{},user.csrf);location.assign(localePath('login'))};
   if(route==='console/keys'){
-    const keys=await api('/console/v1/keys?page=0');
-    const list=page.querySelector('#key-list');
-    page.querySelector('#create-key').onclick=async()=>{
-      const issued=await api('/console/v1/keys','POST',{},user.csrf);
-      const secret=issued.data?.plaintext||issued.data?.key;
-      if(!secret)return;
-      list.insertAdjacentHTML('afterbegin','<div class="prompt"><p></p><code dir="ltr"></code></div>');
-      list.firstElementChild.querySelector('p').textContent=text('create');
-      list.firstElementChild.querySelector('code').textContent=secret;
-    };
-    (keys.data?.keys||[]).forEach(item=>{
-      list.insertAdjacentHTML('beforeend','<div class="table-head key-actions"><details><summary></summary><code dir="ltr"></code></details></div>');
-      list.lastElementChild.querySelector('summary').textContent=(item.prefix||'')+'… · '+(item.status||'');
-      list.lastElementChild.querySelector('code').textContent=item.key_id||'';
-    });
+    page.querySelector('#create-key').onclick=()=>issueKey(user);
+    await loadKeys(user,0);
     return;
   }
   if(route==='console/profile'){
@@ -306,28 +311,29 @@ async function loadConsole(user){
     page.querySelector('#play-model')?.append(select);
     const funds=await api('/console/v1/balance');
     if(funds.data?.available!=null)page.querySelector('#play-funds').textContent=text('funds')+' · '+money(funds.data.available);
+    const status=page.querySelector('#play-status');
     page.querySelector('#play-send').onclick=async()=>{
       const key=page.querySelector('#play-key');
       const prompt=page.querySelector('#play-prompt').value;
-      if(!page.querySelector('#billable').checked||!key.value||!prompt.trim()||!select.value)return;
+      if(!page.querySelector('#billable').checked){status.textContent=text('charge');return}
+      if(!key.value){status.textContent=text('key');return}
+      if(!select.value){status.textContent=text('model');return}
+      if(!prompt.trim()){status.textContent=text('message');return}
+      status.textContent='';
       const reply=await api('/console/v1/play','POST',{key:key.value,model:select.value,prompt,max_tokens:256},user.csrf);
       key.value='';
+      page.querySelector('#billable').checked=false;
       page.querySelector('#play-answer').textContent=reply.data?.answer||text('error');
+      if(!reply.ok)status.textContent=text('error');
     };
     return;
   }
   const now=Date.now(),since=now-7*86400000;
-  const [balance,usage,ledger]=await Promise.all([api('/console/v1/balance'),api('/console/v1/usage?since='+since+'&until='+now),api('/console/v1/ledger?since='+since+'&until='+now+'&limit=50')]);
+  const [balance,usage]=await Promise.all([api('/console/v1/balance'),api('/console/v1/usage?since='+since+'&until='+now)]);
   if(balance.data?.available!=null)page.querySelector('#stat-funds').textContent=money(balance.data.available);
   if(balance.data?.held!=null)page.querySelector('#stat-held').textContent=money(balance.data.held);
   if(usage.data?.amount!=null)page.querySelector('#stat-spend').textContent=money(usage.data.amount);
-  (ledger.data?.entries||[]).forEach(item=>{
-    page.querySelector('#ledger')?.insertAdjacentHTML('beforeend','<details><summary><bdi></bdi><bdi></bdi></summary><code dir="ltr"></code></details>');
-    const details=page.querySelector('#ledger').lastElementChild;
-    details.querySelector('summary bdi').textContent=(item.kind||'')+' · '+(item.model||'—');
-    details.querySelectorAll('summary bdi')[1].textContent=money(item.amount||0);
-    details.querySelector('code').textContent=String(item.reference||'');
-  });
+  await loadLedger(page,since,now,'',[]);
 }
 async function bootConsole(){
   if(route==='login'||route==='register'){
@@ -378,18 +384,7 @@ mod tests {
 
     #[test]
     fn browser_script_never_loads_wasm() {
-        for needle in [
-            "/console/v1/catalog",
-            "/console/v1/session",
-            "credentials:'same-origin'",
-            "fillPricing",
-            "data-sample",
-            "console-app",
-            "text('uncached')",
-            "markSession",
-            "estimator quote",
-            "refreshEstimate",
-        ] {
+        for needle in ["/console/v1/catalog","/console/v1/session","credentials:'same-origin'","fillPricing","data-sample","console-app","text('uncached')","markSession","estimator quote","refreshEstimate","/console/v2/keys","text('charge')","disable':'revoke","next_cursor"] {
             assert!(SCRIPT.contains(needle), "{needle}");
         }
         assert!(!SCRIPT.contains("wasm") && !SCRIPT.contains("/pkg/"));

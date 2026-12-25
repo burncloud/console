@@ -217,7 +217,7 @@ fn document(index: usize, p: &str) -> Element {
                "data-funds":r.w.funds,"data-held":r.w.held,"data-spend":r.w.spend,
                "data-create":r.w.create_key,"data-key":r.w.key_label,"data-message":r.w.message,
                "data-send":r.w.send,"data-refresh":r.w.refresh,"data-pricing":r.w.pricing,
-               "data-settings":r.w.settings,
+               "data-settings":r.w.settings,"data-charge":crate::live::charge(r),"data-enabled":r.w.enabled,"data-disabled":r.w.disabled,"data-revoked":r.w.revoked,"data-disable":r.w.disable,"data-revoke":r.w.revoke,"data-confirm":r.w.confirm,"data-close":r.w.close,"data-receipt":crate::live::receipt(r),
                if section=="ops"{crate::operator::Desk{locale:index}}else if section=="console" && cfg!(feature="preview"){main{class:"page",h1{"{r.w.console}"}}}
                else{App{locale:index,route:p.to_string()}}
             }

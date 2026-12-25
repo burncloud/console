@@ -3,6 +3,8 @@ mod chat;
 pub(crate) mod identity;
 pub(crate) mod labels;
 mod usage;
+pub(crate) fn receipt(r: Region) -> &'static str { labels::labels(r).receipt }
+pub(crate) fn charge(r: Region) -> &'static str { chat::charge(r) }
 use crate::catalog::{dollars, Region, State, REGIONS};
 use crate::ui::{active, bridge, go, heading, icon, now, replace};
 use burncloud_console_web::{
@@ -639,7 +641,7 @@ fn console_shell(r: Region, route: &str) -> Element {
           div{class:"dash","data-view":route.to_string(),id:"dash",
             if route=="console/keys" {
               div{class:"table-head",h2{"{label.keys}"}button{class:"primary",id:"create-key",r#type:"button","{label.create_key}"}}
-              div{id:"key-list"}
+              div{id:"key-list"}div{id:"key-confirm",class:"prompt",hidden:true}div{id:"key-pager",class:"actions",dir:"ltr"}
             } else if route=="console/profile" {
               h2{"{label.settings}"}
               div{class:"model-id account-id",code{id:"console-account",dir:"ltr"}}
@@ -653,7 +655,7 @@ fn console_shell(r: Region, route: &str) -> Element {
               input{r#type:"password",id:"play-key",dir:"ltr",autocomplete:"off",maxlength:97,style:"width:100%",placeholder:"{label.key_label}"}
               div{class:"table-head",label{r#for:"play-prompt","{label.message}"}}
               textarea{id:"play-prompt",dir:"auto",rows:"4",maxlength:8192,placeholder:"{label.prompt_hint}"}
-              div{class:"actions",label{input{id:"billable",r#type:"checkbox"}}}
+              div{class:"actions",label{input{id:"billable",r#type:"checkbox"}" "{chat::charge(r)}}}
               div{class:"actions",button{class:"primary",id:"play-send",r#type:"button","{label.send}"}a{href:r.href("console/usage"),class:"link","{label.usage}"}}
               p{id:"play-status",role:"status"}
               pre{id:"play-answer",dir:"auto",style:"white-space:pre-wrap;overflow-wrap:anywhere"}
@@ -664,7 +666,7 @@ fn console_shell(r: Region, route: &str) -> Element {
                 div{small{"{label.held}"}b{id:"stat-held",dir:"ltr","—"}}
                 div{small{"{label.spend}"}b{id:"stat-spend",dir:"ltr","—"}}
               }
-              div{class:"records",id:"ledger"}
+              div{class:"records",id:"ledger"}div{id:"ledger-pager",class:"actions",dir:"ltr"}
             }
             a{class:"link refresh-view",href:r.href(route),"{label.refresh}"}
           }
