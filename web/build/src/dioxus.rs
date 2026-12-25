@@ -34,12 +34,44 @@ pub(super) fn publish(
         }
         cmd
     };
+    let version = execute(
+        Command::new("wasm-bindgen").arg("--version"),
+        "wasm-bindgen CLI is required",
+    )?;
+    if String::from_utf8_lossy(&version).trim() != "wasm-bindgen 0.2.130" {
+        return Err(io::Error::other("expected wasm-bindgen 0.2.130"));
+    }
+    execute(
+        command("build").args([
+            "--release",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--bin",
+            "burncloud-console-web",
+        ]),
+        "Dioxus WASM compilation failed",
+    )?;
     let staging = dir.join(format!(".dist-{}", std::process::id()));
     fs::create_dir(&staging)?;
     let result = (|| {
         execute(
             command("run").arg("--").arg(&staging),
             "Dioxus server rendering failed",
+        )?;
+        let pkg = staging.join("pkg");
+        execute(
+            Command::new("wasm-bindgen")
+                .arg(target.join("wasm32-unknown-unknown/release/burncloud-console-web.wasm"))
+                .args([
+                    "--target",
+                    "web",
+                    "--no-typescript",
+                    "--out-name",
+                    "burn",
+                    "--out-dir",
+                ])
+                .arg(&pkg),
+            "WASM binding generation failed",
         )?;
         for item in [
             "index.html",
@@ -48,13 +80,12 @@ pub(super) fn publish(
             "sitemap.xml",
             "start.js",
             "preferences.js",
+            "pkg/burn.js",
+            "pkg/burn_bg.wasm",
         ] {
             if !staging.join(item).is_file() {
                 return Err(io::Error::other(format!("missing {item}")));
             }
-        }
-        if staging.join("pkg/burn_bg.wasm").exists() || staging.join("pkg/burn.js").exists() {
-            return Err(io::Error::other("wasm artifacts are not published"));
         }
         if !preview {
             fs::write(staging.join("burncloud.live"), b"live-v1\n")?;

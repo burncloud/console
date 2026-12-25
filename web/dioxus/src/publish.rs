@@ -190,7 +190,7 @@ fn document(index: usize, p: &str) -> Element {
         p.split('/').next().unwrap_or_default()
     };
 
-    let script_policy="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'";
+    let script_policy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'";
     let data = description(r, p).1;
     rsx! {
          head{
@@ -420,9 +420,9 @@ mod tests {
             }
         }
         let script = crate::site::SCRIPT;
-        assert!(script.contains("fillPricing"));
-        assert!(script.contains("text('uncached')"));
-        assert!(script.contains("price-table rates"));
+        assert!(script.contains("/pkg/burn.js"));
+        assert!(script.contains("navigate("));
+        assert!(script.contains("pushState"));
     }
 
     #[test]
@@ -433,7 +433,8 @@ mod tests {
         assert!(html.contains("canvas"));
         assert!(html.contains("id=\"world\""));
         assert!(html.contains("/globe.js"));
-        assert!(!html.contains("wasm"));
+        assert!(html.contains("/start.js"));
+        assert!(html.contains("BurnCloud"));
         assert!(!html.contains("/pkg/"));
     }
 

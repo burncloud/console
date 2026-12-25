@@ -50,8 +50,26 @@ fn alias_target(path: &str, search: &str, hash: &str) -> Option<String> {
     .then(|| format!("{path}{search}{hash}"))
 }
 #[cfg(target_arch = "wasm32")]
+thread_local! {
+    static PLACE: std::cell::RefCell<Option<(Signal<usize>, Signal<String>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Switch the mounted page without loading WebAssembly again.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub fn navigate(locale: usize, route: String) {
+    PLACE.with(|slot| {
+        if let Some((mut current_locale, mut current_route)) = *slot.borrow() {
+            current_locale.set(locale.min(crate::catalog::REGIONS.len().saturating_sub(1)));
+            current_route.set(route);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
 fn browser() -> Element {
-    let (locale, route) = use_hook(|| {
+    let (start_locale, start_route) = use_hook(|| {
         let mut locale = 0;
         let mut route = String::new();
         if let Some(main) = web_sys::window()
@@ -67,11 +85,16 @@ fn browser() -> Element {
         }
         (locale, route)
     });
-    use_hook(move || shortcuts(crate::catalog::REGIONS[locale]));
-    if route == "ops" && !cfg!(feature = "preview") {
-        return rsx! {crate::operator::Desk{locale}};
+    let locale = use_signal(|| start_locale);
+    let route = use_signal(|| start_route);
+    use_hook(move || {
+        PLACE.with(|slot| *slot.borrow_mut() = Some((locale, route)));
+        shortcuts(crate::catalog::REGIONS[locale()]);
+    });
+    if route() == "ops" && !cfg!(feature = "preview") {
+        return rsx! {crate::operator::Desk{locale: locale()}};
     }
-    rsx! {crate::screen::App{locale,route}}
+    rsx! {crate::screen::App{locale: locale(), route: route()}}
 }
 pub fn amber() -> bool {
     crate::market::query("theme").as_deref() == Some("amber")
