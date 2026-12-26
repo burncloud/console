@@ -550,8 +550,8 @@ fn TopUp(session: Signal<Session>, zh: bool) -> Element {
             ev.prevent_default();
             if let Some(amount) = ev.values().get("amount") { start_top_up(session, amount.as_value()); }
         },
-          label{if zh{"充值 USD"}else{"Top up USD"}
-            input{name:"amount",dir:"ltr",inputmode:"decimal",required:true,placeholder:"10.00",disabled:waiting}
+          label{if zh{"充值 USD（最低 $1.00）"}else{"Top up USD (min $1.00)"}
+            input{name:"amount",dir:"ltr",r#type:"number",inputmode:"decimal",min:"1.00",step:"0.01",required:true,placeholder:"10.00",disabled:waiting}
           }
           button{r#type:"submit",class:"primary",disabled:waiting,
             if zh{"前往 Stripe 支付"}else{"Pay with Stripe"}
@@ -802,8 +802,10 @@ mod tests {
             statement(session, *r, &state, overview)
         }
         let render = |overview, zh| dioxus_ssr::render_element(rsx! { Statement { overview, zh } });
-        assert!(render(true, false).contains("Top up USD"));
-        assert!(render(true, true).contains("充值 USD"));
+        let overview = render(true, false);
+        assert!(overview.contains("Top up USD (min $1.00)"));
+        assert!(overview.contains(r#"min="1.00""#));
+        assert!(render(true, true).contains("充值 USD（最低 $1.00）"));
         assert!(!render(false, false).contains("topup"));
     }
 

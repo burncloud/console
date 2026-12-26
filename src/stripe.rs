@@ -21,14 +21,14 @@ use tokio_rustls::{
 };
 
 const NANOS_PER_CENT: i64 = 10_000_000;
-const MIN_CENTS: i64 = 50;
+const MIN_CENTS: i64 = 100;
 const MAX_CENTS: i64 = 1_000_000;
 const SIGNATURE_TOLERANCE_SECS: i64 = 300;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS console_stripe_payments (
     id TEXT PRIMARY KEY, account TEXT NOT NULL,
     amount_nanos BIGINT NOT NULL CHECK (amount_nanos > 0),
-    amount_cents BIGINT NOT NULL CHECK (amount_cents >= 50),
+    amount_cents BIGINT NOT NULL CHECK (amount_cents >= 100),
     session_id TEXT UNIQUE, checkout_url TEXT, credit_id TEXT UNIQUE,
     status TEXT NOT NULL CHECK (status IN ('created','open','credited','failed')),
     created_at BIGINT NOT NULL DEFAULT console_now_ms(), credited_at BIGINT);
@@ -550,9 +550,9 @@ mod tests {
 
     #[test]
     fn converts_whole_cents_to_usd_nanos() {
-        assert_eq!(parse_amount("0.50").unwrap(), (50, 500_000_000));
+        assert_eq!(parse_amount("1.00").unwrap(), (100, 1_000_000_000));
         assert_eq!(parse_amount("10.50").unwrap(), (1050, 10_500_000_000));
-        for bad in ["0.49", "0.501", "00.50", "10.", "1.234", ""] {
+        for bad in ["0.49", "0.50", "0.99", "0.501", "00.50", "10.", "1.234", ""] {
             assert!(parse_amount(bad).is_err(), "{bad}");
         }
         assert_eq!(amount_text(10_500_000_000), "10.50");
