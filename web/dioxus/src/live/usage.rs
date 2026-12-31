@@ -1,7 +1,6 @@
 //! The selected interval, totals and exported records must describe the same server response.
 use super::{
-    bridge, dollars, load, start, Action, Entry, Region, Session, UnixMillis, UsageWindow,
-    UtcOffset,
+    bridge, dollars, load, start_direct, Entry, Region, Session, UnixMillis, UsageWindow, UtcOffset,
 };
 use burncloud_console_web::time::format_month_day_time;
 use dioxus::prelude::*;
@@ -91,7 +90,7 @@ pub(super) fn controls(
                 if session.peek().waiting || id.is_empty(){ return; }
                 session.write().request_filter=Some(id.clone());
                 session.write().complete=false;
-                start(session,r,vec![Action::FindRequest(id)],None);
+                start_direct(session,true,move|api|api.find_request(id));
             },
                 label{style:"min-width:0;flex:1 1 14rem",r#for:"request-id",
                     if zh{"请求号（全部日期）"}else{"Request ID (all dates)"}

@@ -48,8 +48,6 @@ pub enum Action {
     },
     /// Fetch the next older statement page.
     NextLedger,
-    /// Find an exact request across all settled charges for this account.
-    FindRequest(String),
     /// Return to the previous statement page.
     PrevLedger,
     /// Read a zero-based key page.
@@ -177,13 +175,28 @@ impl Client {
         })
     }
 
-    fn find_request(&mut self, id: String) -> Result<(String, Pending), Fault> {
-        let encoded = encoded_request_id(&id)?;
+    /// Fetch one settled request by its exact ID across all dates.
+    ///
+    /// # Errors
+    /// Reject a concurrent request, missing authentication or malformed ID.
+    pub fn find_request(&mut self, reference: String) -> Result<Request, Fault> {
+        if self.busy() {
+            return Err(Fault::Busy);
+        }
+        let proof = self.view.session.as_ref().ok_or(Fault::Unauthorized)?;
+        let encoded = encoded_request_id(&reference)?;
+        let id = self.sequence.checked_add(1).ok_or(Fault::Invalid)?;
+        self.sequence = id;
+        self.view.plaintext = None;
         self.view.ledger = super::Ledger::default();
-        Ok((
-            format!("ledger?kind=charge&limit=1&request_id={encoded}"),
-            Pending::FindRequest(id),
-        ))
+        self.pending = Some(Pending::FindRequest(reference));
+        Ok(Request {
+            id,
+            method: "GET",
+            path: format!("/console/v1/ledger?kind=charge&limit=1&request_id={encoded}"),
+            csrf: Some(proof.csrf.clone()),
+            body: None,
+        })
     }
 
     fn statement(&self, step: Move) -> Result<(String, Pending), Fault> {
@@ -285,7 +298,6 @@ impl Client {
                 self.statement(Move::First(bounds))?
             }
             Action::NextLedger => self.statement(Move::Next)?,
-            Action::FindRequest(id) => self.find_request(id)?,
             Action::PrevLedger => self.statement(Move::Previous)?,
             Action::Keys(page) => (format!("keys?page={page}"), Pending::Keys(page)),
             Action::Issue => {

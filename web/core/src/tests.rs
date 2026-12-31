@@ -213,16 +213,12 @@ fn unknown_counts_and_pagination_survive_errors_without_reusing_a_foreign_window
 fn lookup_scopes_one_historical_charge_and_resets_pagination() {
     let mut c = connected();
     let reference = "req-1&x=2+%20#?";
-    let action = || Action::FindRequest(reference.into());
     assert!(matches!(
-        Client::default().request(action()),
+        Client::default().find_request(reference.into()),
         Err(Fault::Unauthorized)
     ));
     for bad in ["", "a b", "\r", "中文", &"x".repeat(256)] {
-        assert!(matches!(
-            c.request(Action::FindRequest(bad.into())),
-            Err(Fault::Invalid)
-        ));
+        assert!(matches!(c.find_request(bad.into()), Err(Fault::Invalid)));
     }
     let row = json!({"at":NOW.0,"kind":"charge","amount":"200000","reference":reference,
        "status":"settled","model":"sample","input_tokens":"1000","cached_input_tokens":"0",
@@ -232,7 +228,7 @@ fn lookup_scopes_one_historical_charge_and_resets_pagination() {
     c.request(ledger(Today)).unwrap();
     c.receive(200, &page.to_string()).unwrap();
     assert!(c.has_next());
-    let request = c.request(action()).unwrap();
+    let request = c.find_request(reference.into()).unwrap();
     assert_eq!(
         request.path,
         "/console/v1/ledger?kind=charge&limit=1&request_id=req-1%26x%3D2%2B%2520%23%3F"
@@ -240,7 +236,7 @@ fn lookup_scopes_one_historical_charge_and_resets_pagination() {
     assert!(c.ledger().is_empty() && !c.has_next() && !c.has_prev());
     assert_eq!(c.receive(200, &page.to_string()), Err(Fault::Protocol));
     page["next_cursor"] = json!(null);
-    c.request(action()).unwrap();
+    c.find_request(reference.into()).unwrap();
     c.receive(200, &page.to_string()).unwrap();
     let entry = &c.ledger()[0];
     let rates = entry.basis.as_ref().unwrap();
@@ -250,11 +246,11 @@ fn lookup_scopes_one_historical_charge_and_resets_pagination() {
         (entry.input_tokens.unwrap() * rates.input + entry.output_tokens.unwrap() * rates.output)
             / 1_000_000
     );
-    c.request(action()).unwrap();
+    c.find_request(reference.into()).unwrap();
     page["entries"][0]["reference"] = json!("someone-else");
     assert_eq!(c.receive(200, &page.to_string()), Err(Fault::Protocol));
     assert!(c.ledger().is_empty());
-    c.request(action()).unwrap();
+    c.find_request(reference.into()).unwrap();
     c.receive(200, r#"{"entries":[],"next_cursor":null}"#)
         .unwrap();
     assert!(c.ledger().is_empty());

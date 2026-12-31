@@ -119,7 +119,7 @@ impl Drop for Guard {
 fn reveal(_: Signal<Session>, _: String) {}
 
 async fn transact(mut session: Signal<Session>, action: Action) -> Result<(), Fault> {
-    let ledger = matches!(action, Action::Ledger { .. } | Action::FindRequest(_));
+    let ledger = matches!(action, Action::Ledger { .. });
     if matches!(action, Action::Logout) {
         session.write().identity = identity::Identity::default();
     }
@@ -163,7 +163,15 @@ async fn complete(
     Ok(())
 }
 
-fn start_top_up(mut session: Signal<Session>, amount: String) {
+fn start_top_up(session: Signal<Session>, amount: String) {
+    start_direct(session, false, move |api| api.top_up(&amount));
+}
+
+fn start_direct(
+    mut session: Signal<Session>,
+    ledger: bool,
+    begin: impl FnOnce(&mut Client) -> Result<Request, Fault> + 'static,
+) {
     {
         let mut data = session.write();
         if data.waiting {
@@ -173,9 +181,9 @@ fn start_top_up(mut session: Signal<Session>, amount: String) {
         data.error = None;
     }
     spawn(async move {
-        let started = session.write().api.top_up(&amount);
+        let started = begin(&mut session.write().api);
         let result = match started {
-            Ok(op) => complete(session, op, false).await,
+            Ok(op) => complete(session, op, ledger).await,
             Err(fault) => Err(fault),
         };
         let mut data = session.write();
