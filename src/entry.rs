@@ -514,9 +514,8 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
             None
         };
         if path == "/console/v1/catalog" {
-            return Ok(data(
-                &customer::site_catalog(&state.db, account.as_deref()).await?,
-            ));
+            let viewer = account.as_deref().map(|a| (a, &state.identity));
+            return Ok(data(&customer::site_catalog(&state.db, viewer).await?));
         }
         return Ok(data(
             &json!({"identity_v2":state.identity_v2,"signed":account.is_some()}),
