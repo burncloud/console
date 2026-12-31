@@ -123,7 +123,7 @@ fn permitted(profile: &str, method: &str, path: &str) -> bool {
             | "/approvals/recover",
         ) => owner || finance,
         ("POST", "/reports/audit" | "/reports/failures")
-        | ("GET", "/audit" | "/health" | "/health/history") => owner || audit,
+        | ("GET", "/audit" | "/health" | "/health/history" | "/request-trace") => owner || audit,
         ("GET", "/accounts") => owner || audit || support || finance,
         ("GET", "/keys") => owner || audit || support,
         ("GET", "/ledger" | "/holds" | "/holds/waiting" | "/stats") => owner || audit || finance,
@@ -276,6 +276,15 @@ mod tests {
 
     #[test]
     fn route_permissions_are_method_specific_and_deny_unknown_routes() {
+        for role in [
+            "owner", "auditor", "support", "finance", "catalog", "customer",
+        ] {
+            assert_eq!(
+                permitted(role, "GET", "/request-trace"),
+                matches!(role, "owner" | "auditor")
+            );
+            assert!(!permitted(role, "POST", "/request-trace"));
+        }
         for (profile, read, write) in [
             ("owner", "/operators", "/operators/profile"),
             ("auditor", "/audit", ""),

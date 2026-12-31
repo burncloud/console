@@ -1,5 +1,5 @@
 //! Fixed OpenAI-compatible customer routes. The admin client is never used for inference.
-mod requests;
+pub(crate) mod requests;
 use crate::{ApiError, ApiResult, State};
 use axum::{
     body::{to_bytes, Body, Bytes},
@@ -216,12 +216,15 @@ impl Chat {
     fn receipt(&self, id: &str, bytes: &[u8]) -> ApiResult {
         #[derive(Deserialize)]
         struct Completion {
+            object: String,
+            error: Option<serde::de::IgnoredAny>,
             model: String,
             choices: [Choice; 1],
             usage: Usage,
         }
         #[derive(Deserialize)]
         struct Choice {
+            index: u32,
             message: Message,
             finish_reason: String,
         }
@@ -254,7 +257,10 @@ impl Chat {
         let reply: Completion = serde_json::from_slice(bytes).map_err(|_| unavailable())?;
         let [choice] = reply.choices;
         let usage = reply.usage;
-        if reply.model != self.model
+        if reply.object != "chat.completion"
+            || reply.error.is_some()
+            || reply.model != self.model
+            || choice.index != 0
             || choice.message.role != "assistant"
             || choice.message.content.trim().is_empty()
             || !matches!(choice.finish_reason.as_str(), "stop" | "length")
@@ -337,7 +343,8 @@ mod tests {
             prompt: "p".into(),
             max_tokens: 4,
         };
-        let valid = json!({"model":"m","choices":[{"message":{"role":"assistant","content":"56"},"finish_reason":"length"}],
+        let valid = json!({"object":"chat.completion","error":null,"model":"m",
+            "choices":[{"index":0,"message":{"role":"assistant","content":"56"},"finish_reason":"length"}],
             "usage":{"prompt_tokens":2,"completion_tokens":4,"total_tokens":6}});
         let receipt = chat
             .receipt("bc_test", &serde_json::to_vec(&valid).unwrap())
@@ -345,6 +352,9 @@ mod tests {
         assert_eq!(receipt["request_id"], "bc_test");
         assert_eq!(receipt["finish_reason"], "length");
         for (path, bad) in [
+            ("/error", json!({"message":"failure"})),
+            ("/object", json!("chat.completion.chunk")),
+            ("/choices/0/index", json!(1)),
             ("/model", json!("other")),
             ("/choices/0/message/content", json!("  ")),
             ("/choices/0/message/role", json!("user")),

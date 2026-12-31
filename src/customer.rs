@@ -180,7 +180,11 @@ async fn deactivate(state: &State, account: &str, key: Confirmation, revoke: boo
 }
 
 pub(super) async fn public_catalog(db: &sqlx::PgPool) -> ApiResult {
-    let value = prices(db, None).await?;
+    site_catalog(db, None).await
+}
+
+pub(super) async fn site_catalog(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
+    let value = quotes(db, account, true).await?;
     let mut rows = Vec::new();
     for row in value["prices"].as_array().ok_or_else(invalid)? {
         let mut public = json!({"model":row["model"],"input":row["input"],"cached_input":row["cached_input"],"output":row["output"]});
@@ -193,15 +197,23 @@ pub(super) async fn public_catalog(db: &sqlx::PgPool) -> ApiResult {
 }
 
 async fn prices(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
-    let local: bool = sqlx::query_scalar("SELECT to_regclass('relay_local_grants') IS NOT NULL")
+    quotes(db, account, false).await
+}
+
+async fn quotes(db: &sqlx::PgPool, account: Option<&str>, show_region: bool) -> ApiResult {
+    let (local, ready): (bool, bool) = sqlx::query_as(
+        "SELECT to_regclass('relay_local_grants') IS NOT NULL,
+         to_regclass('relay_local_ready') IS NOT NULL AND to_regclass('relay_local_customers') IS NOT NULL",
+    )
         .fetch_one(db)
         .await?;
-    let (join, region, visible) = if local {
+    let (join, region, visible) = if local && ready {
         ("LEFT JOIN relay_local_grants g ON g.model=c.model",
         "g.binding#>>'{identity,region}'",
         "(g.model IS NULL OR (
             NOT g.revoked AND isfinite(g.expires_at) AND g.expires_at>statement_timestamp()
             AND g.binding->>'model'=c.model AND g.binding->>'channel'=c.channel
+            AND EXISTS (SELECT FROM relay_local_ready h WHERE h.model=g.model AND h.binding=g.binding)
             AND g.binding#>>'{identity,region}' ~ '^[A-Za-z0-9_.:-]{1,128}$'
             AND (NOT EXISTS(SELECT FROM catalog_feed_channels f WHERE f.channel=c.channel)
               OR EXISTS(SELECT FROM catalog_feed_names n WHERE n.channel=c.channel AND n.model=c.model
@@ -211,6 +223,12 @@ async fn prices(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
                 AND NOT a.revoked AND a.expires_at>statement_timestamp()
                 AND a.revision::text=g.binding#>>'{identity,revision}'))
         ))")
+    } else if local {
+        (
+            "LEFT JOIN relay_local_grants g ON g.model=c.model",
+            "NULL::text",
+            "g.model IS NULL AND ($1::text IS NULL OR $1<>'')",
+        )
     } else {
         ("", "NULL::text", "($1::text IS NULL OR $1<>'')")
     };
@@ -248,7 +266,7 @@ async fn prices(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
             "output":row.try_get::<i64,_>("output_minor")?.to_string(),
             "effective_at":row.try_get::<i64,_>("effective_at")?
         });
-        if account.is_none() {
+        if show_region {
             if let Some(region) = row.try_get::<Option<&str>, _>("processing_region")? {
                 quote["processing_region"] = json!(region);
             }

@@ -501,29 +501,26 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let csrf = check(&req, &state.origin)?;
     if !state.ops
         && req.method == "GET"
-        && path == "/console/v1/features"
+        && matches!(path, "/console/v1/features" | "/console/v1/catalog")
         && req.uri.query().is_none()
     {
-        let signed = if let Some(token) = cookie(&req.headers, cookie_name(false))? {
+        let account = if let Some(token) = cookie(&req.headers, cookie_name(false))? {
             match session::verify(state, token, None, false).await {
-                Ok(_) => true,
-                Err(err) if err.status == 401 => false,
+                Ok((actor, _)) => Some(actor.account),
+                Err(err) if err.status == 401 => None,
                 Err(err) => return Err(err),
             }
         } else {
-            false
+            None
         };
+        if path == "/console/v1/catalog" {
+            return Ok(data(
+                &customer::site_catalog(&state.db, account.as_deref()).await?,
+            ));
+        }
         return Ok(data(
-            &json!({"identity_v2":state.identity_v2,"signed":signed}),
+            &json!({"identity_v2":state.identity_v2,"signed":account.is_some()}),
         ));
-    }
-
-    if !state.ops
-        && req.method == "GET"
-        && path == "/console/v1/catalog"
-        && req.uri.query().is_none()
-    {
-        return Ok(data(&customer::public_catalog(&state.db).await?));
     }
     if req.method == "GET" && req.uri.query().is_none() {
         if let Some(asset) = state.assets.get(path, state.ops, &req.headers) {
