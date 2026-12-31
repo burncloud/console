@@ -239,6 +239,7 @@ async fn pending(
         "/register" => "register",
         "/session" if actor.is_some() => "logout",
         "/session" => "login",
+        "/request-trace" if state.ops => "request-trace",
         "/v2/register"
         | "/v2/keys"
         | "/v2/keys/receipt"
@@ -368,7 +369,7 @@ async fn api(state: &State, req: &Parts, path: &str, csrf: Option<&str>, body: &
     if state.ops && method == "POST" {
         unique_fields(body)?;
     }
-    let audit = if write {
+    let audit = if write || (state.ops && path == "/request-trace") {
         Some(pending(state, Some(&user), path, body).await?)
     } else {
         None

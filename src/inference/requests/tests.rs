@@ -6,6 +6,7 @@ use serde_json::Value;
 pub(in crate::inference) async fn schema(db: &PgPool) {
     sqlx::raw_sql("CREATE TEMP TABLE holds(account text,request text,state text,created_at bigint,primary key(account,request));
         CREATE TEMP TABLE relay_console_usage(account text, request text,primary key(account,request));
+        CREATE TEMP TABLE router_disabled_accounts(account text PRIMARY KEY);
         SET search_path TO pg_temp;").execute(db).await.unwrap();
     sqlx::raw_sql(SCHEMA).execute(db).await.unwrap();
 }

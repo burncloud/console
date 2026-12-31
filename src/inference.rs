@@ -45,6 +45,15 @@ async fn active_account(state: &State, key: &str) -> Result<String, ApiError> {
     if !bool::from(digest(&SHA256, key.as_bytes()).as_ref().ct_eq(&expected)) {
         return Err(denied());
     }
+    let suspended: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM router_disabled_accounts WHERE account=$1)",
+    )
+    .bind(&account)
+    .fetch_one(&state.db)
+    .await?;
+    if suspended {
+        return Err(denied());
+    }
     Ok(account)
 }
 

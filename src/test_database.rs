@@ -154,3 +154,26 @@ pub(crate) fn acquire() -> Database {
     #[cfg(not(unix))]
     panic!("set DATABASE_URL for an isolated test database")
 }
+
+pub(crate) const TRACE_FIXTURE: &str = r#"
+            CREATE TABLE holds(account text,request text,state text,amount bigint,hold_key text);
+            CREATE TABLE entries(id int,account_id text,reference text,entry_key text,
+                reference_kind text,direction text,account_kind text,currency text,basis_id int,amount bigint);
+            CREATE TABLE settlement_bases(id int,model text,channel text,price_version text,
+                selling_input bigint,selling_output bigint,cost_input bigint,cost_output bigint,
+                cost_input_currency text,cost_output_currency text);
+            CREATE TABLE relay_console_usage(account text,request text,input_tokens bigint,
+                cached_input_tokens bigint,output_tokens bigint);
+            CREATE TABLE relay_attempts(account text,request text,ordinal int,trace int,
+                registered_ms bigint,channel text,local_binding jsonb,local_probe int);
+            CREATE TABLE relay_attempt_responses(trace int,status int);
+            INSERT INTO holds VALUES ('u_'||repeat('a',32),'bc_'||repeat('k',43),'settled',500000,'key');
+            INSERT INTO entries SELECT 1,account,request,hold_key,'request','debit','held','usd',9,200000 FROM holds;
+            INSERT INTO settlement_bases VALUES (9,'pilot','local','p1',100000000,200000000,80000000,160000000,'usd','usd');
+            INSERT INTO relay_console_usage SELECT account,request,1000,0,500 FROM holds;
+            INSERT INTO relay_attempts SELECT account,request,1,8,1,'local',
+              '{"model":"pilot","identity":{"node":"N1","gpu":"G1","region":"R1","sha256":"hash","revision":3},
+              "endpoint":"do-not-export","key_ref":"do-not-export"}',7 FROM holds;
+            INSERT INTO relay_attempt_responses VALUES(8,200);
+            INSERT INTO relay_attempts SELECT 'u_'||repeat('b',32),request,2,7,1,'other',NULL,NULL FROM holds;
+        "#;
