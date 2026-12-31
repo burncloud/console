@@ -115,7 +115,10 @@ fn permitted(profile: &str, method: &str, path: &str) -> bool {
     let catalog = profile == "catalog";
     match (method, path) {
         ("GET", "/operators")
-        | ("POST", "/operators/profile" | "/credits" | "/holds/settle" | "/holds/release") => owner,
+        | (
+            "POST",
+            "/token-gate" | "/operators/profile" | "/credits" | "/holds/settle" | "/holds/release",
+        ) => owner,
         ("GET", "/approvals")
         | (
             "POST",
@@ -125,14 +128,17 @@ fn permitted(profile: &str, method: &str, path: &str) -> bool {
         ("POST", "/reports/audit" | "/reports/failures")
         | ("GET", "/audit" | "/health" | "/health/history" | "/request-trace") => owner || audit,
         ("GET", "/accounts") => owner || audit || support || finance,
-        ("GET", "/keys") => owner || audit || support,
-        ("GET", "/ledger" | "/holds" | "/holds/waiting" | "/stats") => owner || audit || finance,
+        ("GET", "/token-gate" | "/alerts" | "/keys") => owner || audit || support,
+        ("GET", "/approval-balances" | "/ledger" | "/holds" | "/holds/waiting" | "/stats") => {
+            owner || audit || finance
+        }
         ("POST", "/reports/official") | ("GET", "/prices" | "/catalog" | "/price-reviews") => {
             owner || audit || catalog
         }
-        ("POST", "/accounts/status" | "/keys/limits" | "/keys/disable" | "/keys/revoke") => {
-            owner || support
-        }
+        (
+            "POST",
+            "/alerts/ack" | "/accounts/status" | "/keys/limits" | "/keys/disable" | "/keys/revoke",
+        ) => owner || support,
         ("POST", "/catalog" | "/price-reviews/confirm" | "/price-reviews/reject") => {
             owner || catalog
         }

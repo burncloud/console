@@ -30,6 +30,8 @@ const SCHEMA: &str = "
         CHECK ((status='pending') = (reviewer IS NULL)),
         CHECK ((status='pending') = (reviewed_at IS NULL))
     );
+    ALTER TABLE console_approvals ADD COLUMN IF NOT EXISTS balance_before jsonb,
+        ADD COLUMN IF NOT EXISTS balance_after jsonb;
     CREATE UNIQUE INDEX IF NOT EXISTS console_approval_credit
         ON console_approvals ((request->>'account'),(request->>'credit_id'))
         WHERE request->>'action'='credits' AND status IN ('pending','uncertain','applied');
@@ -42,6 +44,12 @@ const SCHEMA: &str = "
         WHERE request->>'action' IN ('holds/settle','holds/release')
           AND status IN ('pending','uncertain','applied');
 ";
+
+pub(super) const BALANCES: &str = "SELECT row_to_json(t)::text FROM (
+    SELECT id::text,request->>'account' AS account,status,requester,reviewer,balance_before,balance_after
+    FROM console_approvals WHERE reviewed_at IS NOT NULL AND status<>'rejected'
+    ORDER BY id DESC LIMIT 51 OFFSET $1
+) t";
 
 const LIST: &str = "SELECT row_to_json(t)::text FROM (
         SELECT a.id::text AS id,requester,reviewer,status,created_at,reviewed_at,request
@@ -59,7 +67,7 @@ fn uncertain() -> ApiError {
     ApiError::new(503, "approval_uncertain")
 }
 
-fn id(input: &Value) -> Result<i64, ApiError> {
+pub(super) fn id(input: &Value) -> Result<i64, ApiError> {
     fields(input, &["id"])?;
     let value = field(input, "id")?;
     if value.starts_with('0') || !value.bytes().all(|c| c.is_ascii_digit()) {
@@ -242,7 +250,12 @@ async fn authorize_order(
         return Ok((input, can_retry));
     }
     let updated = sqlx::query(
-        "UPDATE console_approvals SET reviewer=$2,reviewed_at=console_now_ms(),status=$3
+        "UPDATE console_approvals SET reviewer=$2,reviewed_at=console_now_ms(),status=$3,
+           balance_before=CASE WHEN $3='uncertain' THEN (
+             SELECT jsonb_build_object('at',console_now_ms(),'available',b.available::text,
+                'held',b.held::text,'deposited',b.deposited::text)
+             FROM balances b WHERE b.account=console_approvals.request->>'account' AND b.currency='usd'
+           ) END
          WHERE id=$1 AND status='pending'",
     )
     .bind(id)
@@ -331,7 +344,11 @@ async fn execute(
         Err(_) => return Err(uncertain()),
     };
     let result = sqlx::query(
-        "UPDATE console_approvals SET status=$2 WHERE id=$1 AND status='uncertain' AND (reviewer=$3 OR $4)
+        "UPDATE console_approvals SET status=$2,
+           balance_after=(SELECT jsonb_build_object('at',console_now_ms(),'available',b.available::text,
+                'held',b.held::text,'deposited',b.deposited::text)
+             FROM balances b WHERE b.account=console_approvals.request->>'account' AND b.currency='usd')
+         WHERE id=$1 AND status='uncertain' AND (reviewer=$3 OR $4)
           AND request=$5::jsonb",
     )
     .bind(id)

@@ -13,6 +13,7 @@ struct Client {
     cookie: String,
     csrf: String,
     key: String,
+    idempotency: Option<&'static str>,
     account: String,
 }
 
@@ -52,7 +53,9 @@ impl Client {
                     .header("content-type", "application/json")
                     .header("x-console-csrf", &self.csrf);
                 if uri == "/v1/chat/completions" {
-                    request = request.header("idempotency-key", "fixture");
+                    if let Some(id) = self.idempotency {
+                        request = request.header("idempotency-key", id);
+                    }
                 }
             }
             let reply = sender
@@ -116,6 +119,7 @@ impl Client {
             csrf: body["csrf"].as_str().unwrap().into(),
             account: body["account"].as_str().unwrap().into(),
             key: String::new(),
+            idempotency: Some("fixture"),
         };
         assert_eq!(session.get(state, uri, 200).await, body);
         session
@@ -351,3 +355,5 @@ async fn role_sessions_are_separate_and_denials_are_redacted() {
     }
     remove_schema(&db, name).await;
 }
+
+mod recovery;

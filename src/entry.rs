@@ -163,12 +163,14 @@ fn target(ops: bool, path: &str, body: &[u8]) -> String {
         ],
         "/operators/profile" => &["account", "profile", "revision"],
         "/accounts/status" => &["account", "enabled"],
+        "/token-gate" => &["paused", "revision"],
         "/keys/disable" | "/keys/revoke" | "/keys/limits" => &["account", "key_id"],
         "/catalog" => &["model", "channel", "status"],
         "/holds/settle" | "/holds/release" => {
             &["account", "request_id", "reference", "amount_nanos"]
         }
-        "/approvals/confirm"
+        "/alerts/ack"
+        | "/approvals/confirm"
         | "/approvals/reject"
         | "/approvals/recover"
         | "/price-reviews/confirm"
@@ -212,7 +214,7 @@ fn target(ops: bool, path: &str, body: &[u8]) -> String {
                 "revision" => value.is_i64(),
                 "action" => matches!(text, "credits" | "holds/settle" | "holds/release"),
                 "customer_type" => matches!(text, "cheapest" | "stable" | "quality"),
-                "enabled" => value.is_boolean(),
+                "enabled" | "paused" => value.is_boolean(),
                 "status" => matches!(text, "listed" | "delisted"),
                 _ => false,
             };
@@ -239,6 +241,7 @@ async fn pending(
         "/register" => "register",
         "/session" if actor.is_some() => "logout",
         "/session" => "login",
+        "/token-gate" | "/alerts/ack" if state.ops => &path[1..],
         "/request-trace" if state.ops => "request-trace",
         "/v2/register"
         | "/v2/keys"

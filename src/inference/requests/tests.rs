@@ -8,6 +8,10 @@ pub(in crate::inference) async fn schema(db: &PgPool) {
         CREATE TEMP TABLE relay_console_usage(account text, request text,primary key(account,request));
         CREATE TEMP TABLE router_disabled_accounts(account text PRIMARY KEY);
         SET search_path TO pg_temp;").execute(db).await.unwrap();
+    sqlx::raw_sql(crate::ops::admission::SCHEMA)
+        .execute(db)
+        .await
+        .unwrap();
     sqlx::raw_sql(SCHEMA).execute(db).await.unwrap();
 }
 

@@ -179,6 +179,7 @@ pub(super) async fn api(
         Endpoint::Models => forward(state.port, endpoint, key, None, body).await,
         Endpoint::Chat => {
             let id = request_id(&account, idempotency)?;
+            crate::ops::admission::admit(&state.db).await?;
             if idempotency.is_some() {
                 if let Some(replay) = requests::claim(&state.db, &account, &id, &body).await? {
                     return Ok(replay);
@@ -303,6 +304,7 @@ pub(super) async fn play(state: &State, account: &str, body: &[u8]) -> ApiResult
     if state.ops || active_account(state, &request.key).await? != account {
         return Err(denied());
     }
+    crate::ops::admission::admit(&state.db).await?;
     let id = request_id(account, None)?;
     timeout(Duration::from_secs(85), async {
         let reply = forward(state.port, Endpoint::Chat, &request.key, Some(&id), payload).await?;

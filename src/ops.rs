@@ -1,12 +1,15 @@
 use crate::{Actor, ApiError, ApiResult, State};
 use serde_json::{json, Value};
 
+pub(crate) mod admission;
 pub(crate) mod approval;
 mod health;
 mod holds;
 mod query;
 mod reports;
 
+#[cfg(test)]
+pub(crate) use health::SCHEMA as HEALTH_SCHEMA;
 pub(crate) use health::{start_monitor, Readiness};
 
 fn invalid() -> ApiError {
@@ -240,6 +243,9 @@ pub(crate) async fn dispatch(
         return Ok(json!({"profile":crate::access::profile(state,actor).await?}));
     }
     crate::access::authorize(state, actor, method, path).await?;
+    if matches!(path, "/token-gate" | "/alerts" | "/alerts/ack") {
+        return admission::dispatch(state, actor, method, path, query, body).await;
+    }
     if matches!(path, "/credits" | "/holds/settle" | "/holds/release")
         && state.funding != crate::Funding::LegacyDirect
     {

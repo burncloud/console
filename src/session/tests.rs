@@ -68,8 +68,12 @@ async fn isolated_pool() -> (
         .await
         .unwrap();
     admin.close().await;
-    let schema = name.clone();
-    let pool = PgPoolOptions::new()
+    let pool = schema_pool(&database.url, name.clone()).await;
+    (pool, name, slot, database)
+}
+
+async fn schema_pool(url: &str, schema: String) -> PgPool {
+    PgPoolOptions::new()
         .max_connections(6)
         .after_connect(move |conn, _| {
             let schema = schema.clone();
@@ -81,10 +85,9 @@ async fn isolated_pool() -> (
                 Ok(())
             })
         })
-        .connect(&database.url)
+        .connect(url)
         .await
-        .unwrap();
-    (pool, name, slot, database)
+        .unwrap()
 }
 
 async fn remove_schema(db: &PgPool, name: String) {
