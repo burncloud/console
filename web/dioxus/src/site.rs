@@ -56,6 +56,10 @@ async function openPage(url,push){
   const main=document.getElementById('main');
   if(!next||!main){location.assign(target.href);return}
   copyMeta(doc);
+  // Section-specific SSR rules also apply after in-page navigation.
+  document.head.querySelectorAll('style[data-section]').forEach(node=>node.remove());
+  doc.head.querySelectorAll('style[data-section]').forEach(node=>document.head.append(node.cloneNode(true)));
+  document.body.dataset.page=doc.body.dataset.page;
   main.dataset.region=next.dataset.region||'0';
   main.dataset.route=next.dataset.route||'';
   if(push)history.pushState({spa:true},'',target.href);
@@ -67,7 +71,7 @@ function localTarget(anchor){
   if(!anchor||anchor.target&&anchor.target!=='_self'||anchor.hasAttribute('download'))return null;
   const url=new URL(anchor.href,location.href);
   if(url.origin!==location.origin||url.protocol!==location.protocol)return null;
-  if(url.pathname.startsWith('/console/v1')||url.pathname.startsWith('/ops/v1')||url.pathname.startsWith('/pkg/'))return null;
+  if(url.pathname.startsWith('/downloads/')||url.pathname.startsWith('/console/v1')||url.pathname.startsWith('/ops/v1')||url.pathname.startsWith('/pkg/'))return null;
   return url;
 }
 document.addEventListener('click',event=>{
@@ -75,6 +79,7 @@ document.addEventListener('click',event=>{
   const anchor=event.target.closest?.('a[href]');
   const url=localTarget(anchor);
   if(!url)return;
+  if(!ready && new URL(location.href).searchParams.get('theme')==='amber')url.searchParams.set('theme','amber');
   if(url.pathname===location.pathname&&url.search===location.search&&url.hash)return;
   event.preventDefault();
   openPage(url.href,true);
@@ -82,6 +87,11 @@ document.addEventListener('click',event=>{
 window.addEventListener('popstate',()=>openPage(location.href,false));
 window.burnBridge=(action,value)=>{
   switch(action){
+    case 'modal':{
+      const dialog=document.getElementById('modal');
+      if(dialog&&!dialog.open)dialog.showModal();
+      break
+    }
     case 'appearance':return appearance.set(appearance.read());
     case 'theme':storage.set('appearance',value);appearance.set(value);break;
     case 'auto':storage.set('language','');openPage(localPath(browserRegion(),value),true);break;

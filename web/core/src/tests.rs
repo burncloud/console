@@ -210,6 +210,62 @@ fn unknown_counts_and_pagination_survive_errors_without_reusing_a_foreign_window
 }
 
 #[test]
+fn lookup_scopes_one_historical_charge_and_resets_pagination() {
+    let mut c = connected();
+    let reference = "req-1&x=2+%20#?";
+    let action = || Action::FindRequest(reference.into());
+    assert!(matches!(
+        Client::default().request(action()),
+        Err(Fault::Unauthorized)
+    ));
+    for bad in ["", "a b", "\r", "中文", &"x".repeat(256)] {
+        assert!(matches!(
+            c.request(Action::FindRequest(bad.into())),
+            Err(Fault::Invalid)
+        ));
+    }
+    let row = json!({"at":NOW.0,"kind":"charge","amount":"200000","reference":reference,
+       "status":"settled","model":"sample","input_tokens":"1000","cached_input_tokens":"0",
+       "output_tokens":"500","basis":{"version":"frozen","input":"100000000",
+       "cached_input":"100000000","output":"200000000"}});
+    let mut page = json!({"entries":[row],"next_cursor":"864000000000.9"});
+    c.request(ledger(Today)).unwrap();
+    c.receive(200, &page.to_string()).unwrap();
+    assert!(c.has_next());
+    let request = c.request(action()).unwrap();
+    assert_eq!(
+        request.path,
+        "/console/v1/ledger?kind=charge&limit=1&request_id=req-1%26x%3D2%2B%2520%23%3F"
+    );
+    assert!(c.ledger().is_empty() && !c.has_next() && !c.has_prev());
+    assert_eq!(c.receive(200, &page.to_string()), Err(Fault::Protocol));
+    page["next_cursor"] = json!(null);
+    c.request(action()).unwrap();
+    c.receive(200, &page.to_string()).unwrap();
+    let entry = &c.ledger()[0];
+    let rates = entry.basis.as_ref().unwrap();
+    assert_eq!(rates.version, "frozen");
+    assert_eq!(
+        entry.amount,
+        (entry.input_tokens.unwrap() * rates.input + entry.output_tokens.unwrap() * rates.output)
+            / 1_000_000
+    );
+    c.request(action()).unwrap();
+    page["entries"][0]["reference"] = json!("someone-else");
+    assert_eq!(c.receive(200, &page.to_string()), Err(Fault::Protocol));
+    assert!(c.ledger().is_empty());
+    c.request(action()).unwrap();
+    c.receive(200, r#"{"entries":[],"next_cursor":null}"#)
+        .unwrap();
+    assert!(c.ledger().is_empty());
+    assert!(!c
+        .request(ledger(Today))
+        .unwrap()
+        .path
+        .contains("request_id"));
+}
+
+#[test]
 fn key_plaintext_is_only_obtainable_once_and_must_match_its_id() {
     let mut c = connected();
     let key = format!("{ID}.{}", "a".repeat(64));

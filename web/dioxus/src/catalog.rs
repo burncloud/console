@@ -90,7 +90,7 @@ impl Region {
             ("docs/errors", l.errors),
         ]
     }
-    pub fn sections(self) -> [(&'static str, &'static str); 5] {
+    pub fn sections(self) -> [(&'static str, &'static str); 6] {
         let l = self.w;
         [
             ("console", l.overview),
@@ -98,6 +98,7 @@ impl Region {
             ("console/usage", l.usage),
             ("console/keys", l.keys),
             ("console/profile", l.settings),
+            ("console/nodes", crate::deployment::name(self)),
         ]
     }
     pub fn navigation(self) -> [(&'static str, &'static str); 4] {

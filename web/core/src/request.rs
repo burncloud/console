@@ -48,6 +48,8 @@ pub enum Action {
     },
     /// Fetch the next older statement page.
     NextLedger,
+    /// Find an exact request across all settled charges for this account.
+    FindRequest(String),
     /// Return to the previous statement page.
     PrevLedger,
     /// Read a zero-based key page.
@@ -95,6 +97,24 @@ fn range(window: UsageWindow, now: UnixMillis, offset: UtcOffset) -> Result<Curs
     Ok((since.0, until.0))
 }
 
+fn encoded_request_id(id: &str) -> Result<String, Fault> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    if !(1..=255).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(Fault::Invalid);
+    }
+    let mut encoded = String::with_capacity(id.len());
+    for byte in id.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+    Ok(encoded)
+}
+
 fn credentials(username: &str, password: &str) -> Result<Option<String>, Fault> {
     if !valid_username(username) || !(10..=256).contains(&password.len()) || password.contains('\0')
     {
@@ -106,6 +126,21 @@ fn credentials(username: &str, password: &str) -> Result<Option<String>, Fault> 
 }
 
 impl Client {
+    /// Read only the signed-in customer's device offers and task receipts.
+    ///
+    /// # Errors
+    /// A customer session is required.
+    pub fn deployment_list(&self) -> Result<Request, Fault> {
+        let proof = self.view.session.as_ref().ok_or(Fault::Unauthorized)?;
+        Ok(Request {
+            id: 0,
+            method: "GET",
+            path: "/console/v1/deployments".into(),
+            csrf: Some(proof.csrf.clone()),
+            body: None,
+        })
+    }
+
     /// Build one interactive request for a logged-in customer. Never keep the credential in the view.
     ///
     /// # Errors
@@ -140,6 +175,15 @@ impl Client {
                     .to_string(),
             ),
         })
+    }
+
+    fn find_request(&mut self, id: String) -> Result<(String, Pending), Fault> {
+        let encoded = encoded_request_id(&id)?;
+        self.view.ledger = super::Ledger::default();
+        Ok((
+            format!("ledger?kind=charge&limit=1&request_id={encoded}"),
+            Pending::FindRequest(id),
+        ))
     }
 
     fn statement(&self, step: Move) -> Result<(String, Pending), Fault> {
@@ -241,6 +285,7 @@ impl Client {
                 self.statement(Move::First(bounds))?
             }
             Action::NextLedger => self.statement(Move::Next)?,
+            Action::FindRequest(id) => self.find_request(id)?,
             Action::PrevLedger => self.statement(Move::Previous)?,
             Action::Keys(page) => (format!("keys?page={page}"), Pending::Keys(page)),
             Action::Issue => {

@@ -5,7 +5,7 @@ pub mod ops_view;
 mod request;
 use crate::time::UsageWindow;
 use model::{Balance, Cursor, Issued, Keys, Session, Statement};
-pub use model::{Entry, KeyInfo, Preference, Price, Usage};
+pub use model::{Basis, Entry, KeyInfo, Preference, Price, Usage};
 pub use request::{Action, Request};
 use serde::Deserialize;
 use std::collections::VecDeque;
@@ -35,6 +35,7 @@ enum Pending {
     Balance,
     Usage(UsageWindow),
     Ledger(Move),
+    FindRequest(String),
     Keys(u32),
     Issue,
     Deactivate(String, &'static str),
@@ -59,6 +60,20 @@ enum Move {
 }
 
 impl Ledger {
+    fn accept_lookup(&mut self, id: &str, page: Statement) -> Result<(), Fault> {
+        if page.checked_cursor((0, i64::MAX as u64), None)?.is_some()
+            || page.entries.len() > 1
+            || page
+                .entries
+                .iter()
+                .any(|row| row.kind != "charge" || row.reference != id)
+        {
+            return Err(Fault::Protocol);
+        }
+        self.entries = page.entries;
+        Ok(())
+    }
+
     fn bounds(&self, step: &Move) -> Result<(Cursor, Option<Cursor>), Fault> {
         match step {
             Move::First(range) => Ok((*range, None)),
@@ -288,6 +303,7 @@ impl Client {
                 self.view.usage[index(window)] = Some(value);
             }
             Pending::Ledger(step) => self.view.ledger.apply(&step, decode(body)?)?,
+            Pending::FindRequest(id) => self.view.ledger.accept_lookup(&id, decode(body)?)?,
             Pending::Keys(page) => {
                 let keys: Keys = decode(body)?;
                 if keys.keys.len() > 50 || keys.keys.iter().any(|key| !key.valid()) {

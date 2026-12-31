@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 #[component]
 pub fn App(locale: usize, route: String) -> Element {
     let region = REGIONS.get(locale).copied().unwrap_or(REGIONS[0]);
-    let st = use_signal(initial);
+    let mut st = use_signal(initial);
     let mut path = use_signal(|| route.clone());
     let mut place = use_signal(|| locale);
     if path() != route {
@@ -19,7 +19,13 @@ pub fn App(locale: usize, route: String) -> Element {
     use_effect(move || {
         let path = path();
         let _locale = place();
-        if !cfg!(feature = "preview") {
+        if st.peek().modal != Popup::None {
+            st.write().open(Popup::None);
+        }
+        if !cfg!(feature = "preview")
+            && !crate::download::independent(&path)
+            && path != "console/nodes"
+        {
             crate::market::load(st, path);
         }
     });
@@ -33,6 +39,8 @@ pub fn App(locale: usize, route: String) -> Element {
     });
     let page = match route.as_str() {
         "" => home(st, region, &data),
+        "node" => crate::download::page(st, region),
+        "docs/node" => crate::download::guide(region),
         slug if !cfg!(feature = "preview")
             && (matches!(slug, "register" | "login") || slug.starts_with("console")) =>
         {
@@ -48,6 +56,13 @@ pub fn App(locale: usize, route: String) -> Element {
             div{class:"bezel",div{class:"glass",
                 {header(st,region,&data,&route)}
                 main{id:"body",{page}
+                    if route.starts_with("models") || route.starts_with("docs") || route=="pricing" {
+                        aside{class:"node-access",
+                            a{class:"link",href:region.href("node"),{crate::download::title(region)}}
+                            if route=="models" {span{{crate::download::text(region,"Local pilot · Qwen3-4B Q4_K_M","本机试点 · Qwen3-4B Q4_K_M")}}}
+                            if route=="pricing" {span{{crate::download::cost(region)}}}
+                        }
+                    }
                     footer{class:"site-links",dir:region.direction(),
                         nav{for (slug,name,_) in region.policies(){
                             a{class:"link",href:region.href(slug),"{name}"}
@@ -99,6 +114,7 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
           for (i,(key,n)) in region.navigation().into_iter().enumerate(){
                a{href:region.href(key),"aria-current":active(route.split('/').next()==Some(key)),if view.classic{kbd{"F{i+1}"}}"{n}"}
           }
+          a{class:"node-nav",href:region.href("node"),"aria-current":active(route=="node"),"Node"}
        }
        div{class:"utilities",
            if view.db.active.is_empty() && !view.market.signed{
@@ -164,6 +180,7 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
            button{class:"primary",disabled:!demo && view.market.current().is_none(),onclick:move |_|run(&mut st.write(),region),i{class:"play"}span{id:"runtext","{run_text}"}}
            a{href:docs,class:"link view-code",if view.classic{"[ "}else{{icon("code","new-only")}}"{label.view}" if view.classic{" ]"}}
          }
+         a{class:"link node-entry",href:region.href("node"),{crate::download::title(region)}}
         }
        }
       }
@@ -236,11 +253,12 @@ pub(super) fn hardware(st: Signal<State>, r: Region, view: &State, ops: bool) ->
 fn lang_list(region: Region, route: &str) -> Element {
     let fallback = route.to_string();
     let model = crate::market::query("model");
+    let local = crate::market::query("local").as_deref() == Some("pilot");
     rsx! {
       nav{class:"menu-list regions","aria-label":region.w.region,
          a{class:"auto",href:region.href(route),onclick:move |e|{e.prevent_default();crate::ui::automatic(&fallback);},strong{"{region.w.auto}"}}
          for m in REGIONS.iter().copied(){
-          a{href:model.as_deref().map_or_else(||m.href(route),|id|crate::market::link(m,route,id)),hreflang:m.tag,lang:m.tag,dir:m.direction(),"aria-current":active(region.code==m.code),
+          a{href:if local {m.with_query(route,"local=pilot")}else{model.as_deref().map_or_else(||m.href(route),|id|crate::market::link(m,route,id))},hreflang:m.tag,lang:m.tag,dir:m.direction(),"aria-current":active(region.code==m.code),
             onclick:move |_|{bridge("language",m.code);},
             strong{"{m.name}"}
           }
@@ -266,7 +284,7 @@ fn command_list(region: Region, view: &State, route: &str) -> Element {
         route.split('/').next().unwrap_or_default()
     };
     rsx! {nav{class:"menu-list main-links","aria-label":w.menu,
-        for (slug,name) in region.navigation().into_iter().chain(account){
+        for (slug,name) in region.navigation().into_iter().chain([("node",crate::download::title(region))]).chain(account){
             a{href:region.href(slug),"aria-current":active(current==slug),
                 if slug.is_empty(){
                     svg{class:"bc-icon new-only",view_box:"0 0 24 24",fill:"none",stroke:"currentColor",stroke_width:"1.7",stroke_linejoin:"round","aria-hidden":"true",
@@ -361,6 +379,7 @@ fn popup(mut st: Signal<State>, region: Region, view: &State, route: &str) -> El
     };
     rsx! {
        dialog{id:"modal",class:cls,"aria-labelledby":"modal-title",
+         onmounted:move |_|{bridge("modal","");},
          onkeydown:move |e|if e.key()==Key::Escape {e.prevent_default();st.write().open(Popup::None);},
          div{class:"pophead",h2{id:"modal-title","{title}"}button{"aria-label":label.close,onclick:move |_|st.write().open(Popup::None),"×"}}
          div{class:"popbody",{body}}

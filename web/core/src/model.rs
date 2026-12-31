@@ -93,6 +93,22 @@ pub struct Usage {
     pub output_tokens: u64,
 }
 
+/// Actual selling prices frozen for the request, in USD nanos per million tokens.
+#[derive(Deserialize)]
+pub struct Basis {
+    /// Historical price version.
+    pub version: String,
+    /// Uncached input rate.
+    #[serde(deserialize_with = "positive")]
+    pub input: u64,
+    /// Effective cached input rate after applying the billing fallback.
+    #[serde(deserialize_with = "positive")]
+    pub cached_input: u64,
+    /// Output rate.
+    #[serde(deserialize_with = "positive")]
+    pub output: u64,
+}
+
 /// A credit or a settled debit in USD nanos. Time is UTC milliseconds.
 #[derive(Deserialize)]
 pub struct Entry {
@@ -109,6 +125,8 @@ pub struct Entry {
     pub estimated: Option<bool>,
     /// Charged model when known.
     pub model: Option<String>,
+    /// Missing on credits and historical records without a price snapshot.
+    pub basis: Option<Basis>,
     /// Uncached input tokens.
     #[serde(deserialize_with = "optional")]
     pub input_tokens: Option<u64>,
@@ -126,6 +144,7 @@ impl Entry {
         match (self.kind.as_str(), self.status.as_str()) {
             ("credit", "posted") => {
                 self.model.is_none()
+                    && self.basis.is_none()
                     && self.input_tokens.is_none()
                     && self.cached_input_tokens.is_none()
                     && self.output_tokens.is_none()

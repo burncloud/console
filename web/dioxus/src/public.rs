@@ -258,6 +258,10 @@ fn sample(mut st: Signal<State>, region: Region, view: &State, list: bool, base:
          code{dir:"ltr",if list{b{"GET"}" /v1/models"}else{b{"POST"}" /v1/chat/completions"}}
          if !list{if cfg!(feature="preview"){{selector(st,region,view.account.model)}}else{{crate::market::select(st,region,view)}}}
        }
+       if let Some(offer)=view.market.current(){
+           p{dir:"ltr","{offer.id} · {label.price_unit}"}
+           {crate::market::tariff(region,offer)}
+       }
        div{class:"snippet",
          div{class:"codebar",div{class:"tabs",dir:"ltr",for (i,lang) in ["cURL","Python","Node.js"].into_iter().enumerate(){
            button{"aria-pressed":(view.language==i).to_string(),onclick:move |_|st.write().language=i,"{lang}"}
@@ -292,8 +296,9 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
       div{class:"pane",
        nav{class:"side",
            for (i,(id,n)) in region.topics().into_iter().enumerate(){
-             a{href:region.href(id),"aria-current":active(p==id),{icon(["start","keys","models","play","errors"][i],"new-only")}"{n}"}
+             a{href:view.market.current().map_or_else(||region.href(id),|m|crate::market::link(region,id,&m.id)),"aria-current":active(p==id),{icon(["start","keys","models","play","errors"][i],"new-only")}"{n}"}
            }
+           a{href:region.href("docs/node"),{icon("start","new-only")}{crate::download::guide_title(region)}}
        }
        article{class:"doc",
          h2{"{topic}"}
@@ -305,11 +310,11 @@ fn docs(st: Signal<State>, region: Region, view: &State, p: &str) -> Element {
              if p=="docs/auth"{a{class:"outline",href:region.href("console/keys"),"{label.keys}"}}
          }
          if p=="docs"||p=="docs/models"{
-             p{a{class:"link",href:region.href("docs/models"),dir:"ltr","GET /v1/models"}" · {label.available}"}
+             p{a{class:"link",href:view.market.current().map_or_else(||region.href("docs/models"),|m|crate::market::link(region,"docs/models",&m.id)),dir:"ltr","GET /v1/models"}" · {label.available}"}
          }
          if p=="docs"||p=="docs/chat"{p{"{label.chat_help}"}}
          if matches!(p,"docs"|"docs/models"|"docs/chat"){{sample(st,region,view,p=="docs/models",&base)}}
-         div{class:"actions",a{class:"primary",href:view.market.current().map_or_else(||region.href("console/play"),|m|crate::market::link(region,"console/play",&m.id)),"{label.play}"}a{class:"link",href:region.href("docs/errors"),"{label.errors}"}}
+         div{class:"actions",if let Some(m)=view.market.current(){a{class:"primary",href:crate::market::link(region,"console/play",&m.id),"{label.play}"}}else if cfg!(feature="preview"){a{class:"primary",href:region.href("console/play"),"{label.play}"}}a{class:"link",href:region.href("docs/errors"),"{label.errors}"}}
        }
       }
     }}

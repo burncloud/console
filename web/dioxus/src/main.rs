@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 mod catalog;
+mod deployment;
+mod download;
 mod globe;
 #[cfg(not(target_arch = "wasm32"))]
 mod layout;
 mod live;
 mod market;
+#[path = "../../node_release.rs"]
+mod node_release;
 mod operator;
 #[cfg(not(target_arch = "wasm32"))]
 mod site;
