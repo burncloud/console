@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS console_stripe_payments (
     session_id TEXT UNIQUE, checkout_url TEXT, credit_id TEXT UNIQUE,
     status TEXT NOT NULL CHECK (status IN ('created','open','credited','failed')),
     created_at BIGINT NOT NULL DEFAULT console_now_ms(), credited_at BIGINT);
+CREATE TABLE IF NOT EXISTS console_stripe_alerts (
+    minute BIGINT NOT NULL, reason TEXT NOT NULL,
+    seen_at BIGINT NOT NULL DEFAULT console_now_ms(), PRIMARY KEY(minute,reason));
 CREATE TABLE IF NOT EXISTS console_stripe_events (
     event_id TEXT PRIMARY KEY, payment_id TEXT,
     received_at BIGINT NOT NULL DEFAULT console_now_ms());
@@ -230,6 +233,7 @@ async fn stripe_post(stripe: &Stripe, path: &str, body: &str, idempotency: &str)
         let _ = (path, body);
         return Ok(json!({
             "id": format!("cs_test_{idempotency}"),
+            "livemode":false, "object":"checkout.session", "mode":"payment",
             "url": format!("https://checkout.stripe.com/c/pay/{idempotency}")
         }));
     }
@@ -327,6 +331,9 @@ pub(crate) async fn create(state: &State, account: &str, body: &[u8]) -> ApiResu
         .filter(|u| u.starts_with("https://checkout.stripe.com/"))
         .ok_or_else(stripe_unavailable)?;
     credit_id(session_id)?;
+    if !matches_checkout(stripe, &session) {
+        return Err(stripe_unavailable());
+    }
     sqlx::query("UPDATE console_stripe_payments SET session_id=$2,checkout_url=$3,status='open' WHERE id=$1")
         .bind(&id).bind(session_id).bind(url).execute(&state.db).await?;
     Ok(
@@ -414,7 +421,42 @@ fn now_secs() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+fn matches_checkout(stripe: &Stripe, session: &Value) -> bool {
+    let live = stripe.secret.starts_with("sk_live_");
+    let prefix = if live { "cs_live_" } else { "cs_test_" };
+    session["object"] == "checkout.session"
+        && session["mode"] == "payment"
+        && session["livemode"].as_bool() == Some(live)
+        && session["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with(prefix))
+}
+
 pub(crate) async fn webhook(state: &State, headers: &HeaderMap, body: &[u8]) -> ApiResult {
+    let result = process_event(state, headers, body).await;
+    if let Err(err) = &result {
+        let reason = match err.kind {
+            "invalid_stripe_signature" => "signature",
+            "payment_scope_mismatch" => "merchant_or_environment",
+            "payment_mismatch" | "unknown_payment" | "event_conflict" => "payment",
+            _ if err.status >= 500 => "processing",
+            _ => "malformed",
+        };
+        let alert = sqlx::query(
+            "INSERT INTO console_stripe_alerts(minute,reason)
+             VALUES (console_now_ms()/60000,$1) ON CONFLICT DO NOTHING",
+        )
+        .bind(reason)
+        .execute(&state.db)
+        .await;
+        if !matches!(alert, Ok(ref row) if row.rows_affected() == 0) {
+            eprintln!("stripe_webhook_rejected reason={reason}");
+        }
+    }
+    result
+}
+
+async fn process_event(state: &State, headers: &HeaderMap, body: &[u8]) -> ApiResult {
     let stripe = state.stripe.as_ref().ok_or_else(unconfigured)?;
     verify_signature(
         &stripe.webhook_secret,
@@ -435,8 +477,19 @@ pub(crate) async fn webhook(state: &State, headers: &HeaderMap, body: &[u8]) -> 
         return Ok(json!({"received":true}));
     }
     let session = &event["data"]["object"];
-    if session["payment_status"].as_str() != Some("paid") {
+    if !event["account"].is_null()
+        || !event["context"].is_null()
+        || event["livemode"].as_bool() != Some(stripe.secret.starts_with("sk_live_"))
+        || !matches_checkout(stripe, session)
+        || session["status"] != "complete"
+    {
+        return Err(ApiError::new(409, "payment_scope_mismatch"));
+    }
+    if session["payment_status"] == "unpaid" && kind == "checkout.session.completed" {
         return Ok(json!({"received":true,"pending":true}));
+    }
+    if session["payment_status"] != "paid" {
+        return Err(ApiError::new(409, "payment_mismatch"));
     }
     apply_paid_session(state, event_id, session).await
 }
@@ -480,11 +533,25 @@ async fn apply_paid_session(state: &State, event_id: &str, session: &Value) -> A
     let inserted = sqlx::query("INSERT INTO console_stripe_events(event_id,payment_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
         .bind(event_id).bind(payment_id).execute(&mut *tx).await?;
     if inserted.rows_affected() == 0 {
+        let same: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM console_stripe_events WHERE event_id=$1 AND payment_id=$2)",
+        )
+        .bind(event_id)
+        .bind(payment_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !same {
+            return Err(ApiError::new(409, "event_conflict"));
+        }
         return Ok(json!({"received":true,"duplicate":true}));
     }
-    if row.try_get::<String, _>("status")? == "credited" {
+    let status = row.try_get::<String, _>("status")?;
+    if status == "credited" {
         tx.commit().await?;
         return Ok(json!({"received":true,"outcome":"already_applied","credit_id":credit}));
+    }
+    if status != "open" {
+        return Err(ApiError::new(409, "payment_mismatch"));
     }
     let receipt = state.credit_relay(json!({"account":account,"credit_id":credit,"amount":{"currency":"USD","minor_units":nanos}})).await?;
     if !matches!(
@@ -638,7 +705,62 @@ mod tests {
     }
 
     fn paid_event(id: &str, payment_id: &str, session_id: &str) -> Vec<u8> {
-        json!({"id":id,"type":"checkout.session.completed","data":{"object":{"id":session_id,"payment_status":"paid","currency":"usd","amount_total":1050,"client_reference_id":"u_customer","metadata":{"account":"u_customer","payment_id":payment_id,"amount_nanos":"10500000000"}}}}).to_string().into_bytes()
+        json!({"id":id,"livemode":false,"type":"checkout.session.completed","data":{"object":{
+            "object":"checkout.session","mode":"payment","livemode":false,"status":"complete","id":session_id,"payment_status":"paid","currency":"usd","amount_total":1050,"client_reference_id":"u_customer","metadata":{"account":"u_customer","payment_id":payment_id,"amount_nanos":"10500000000"}}}}).to_string().into_bytes()
+    }
+
+    async fn check_rejections(state: &State, body: &[u8]) {
+        let original: Value = serde_json::from_slice(body).unwrap();
+        let mut forged = body.to_vec();
+        forged.push(b' ');
+        assert!(webhook(state, &signed(body), &forged).await.is_err());
+        for (key, value) in [
+            ("account", json!("acct_different")),
+            ("context", json!("acct_connected")),
+            ("livemode", json!(true)),
+        ] {
+            let mut event = original.clone();
+            event[key] = value;
+            let bad = serde_json::to_vec(&event).unwrap();
+            assert_eq!(
+                webhook(state, &signed(&bad), &bad).await.unwrap_err().kind,
+                "payment_scope_mismatch"
+            );
+        }
+        for (key, value) in [
+            ("livemode", json!(true)),
+            ("mode", json!("subscription")),
+            ("status", json!("expired")),
+            ("payment_status", json!("no_payment_required")),
+            ("id", json!("cs_live_other")),
+        ] {
+            let mut event = original.clone();
+            event["data"]["object"][key] = value;
+            let bad = serde_json::to_vec(&event).unwrap();
+            assert!(webhook(state, &signed(&bad), &bad).await.is_err());
+        }
+        let reasons: i64 =
+            sqlx::query_scalar("SELECT count(DISTINCT reason) FROM console_stripe_alerts")
+                .fetch_one(&state.db)
+                .await
+                .unwrap();
+        assert_eq!(reasons, 3);
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM console_stripe_events")
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+        assert_eq!(events, 0);
+    }
+
+    async fn pending_event(state: &State, body: &[u8]) {
+        let mut event: Value = serde_json::from_slice(body).unwrap();
+        event["id"] = json!("evt_delayed");
+        event["data"]["object"]["payment_status"] = json!("unpaid");
+        let data = serde_json::to_vec(&event).unwrap();
+        assert_eq!(
+            webhook(state, &signed(&data), &data).await.unwrap()["pending"],
+            true
+        );
     }
 
     #[tokio::test]
@@ -669,6 +791,9 @@ mod tests {
             .await
             .is_err());
         let body = paid_event(&format!("evt_{payment_id}"), &payment_id, &session_id);
+        check_rejections(&state, &body).await;
+        pending_event(&state, &body).await;
+        assert!(seen.lock().await.is_empty());
         let mut wrong: Value = serde_json::from_slice(&body).unwrap();
         for (key, value) in [
             ("currency", json!("eur")),
@@ -697,6 +822,30 @@ mod tests {
         assert_eq!(
             webhook(&state, &signed(&replay), &replay).await.unwrap()["outcome"],
             "already_applied"
+        );
+        pending_event(&state, &body).await;
+        let mut event: Value = serde_json::from_slice(&body).unwrap();
+        event["type"] = json!("checkout.session.async_payment_succeeded");
+        event["id"] = json!("evt_async");
+        let data = serde_json::to_vec(&event).unwrap();
+        assert_eq!(
+            webhook(&state, &signed(&data), &data).await.unwrap()["outcome"],
+            "already_applied"
+        );
+        let second = create(&state, "u_customer", br#"{"amount":"10.50"}"#)
+            .await
+            .unwrap();
+        let reused = paid_event(
+            "evt_second_delivery",
+            second["payment_id"].as_str().unwrap(),
+            second["session_id"].as_str().unwrap(),
+        );
+        assert_eq!(
+            webhook(&state, &signed(&reused), &reused)
+                .await
+                .unwrap_err()
+                .kind,
+            "event_conflict"
         );
         let credits = seen.lock().await;
         assert_eq!(credits.len(), 1);
