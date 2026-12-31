@@ -288,7 +288,6 @@ impl Controller {
             | Action::Preference
             | Action::Balance
             | Action::Usage { .. }
-            | Action::FindRequest(_)
             | Action::Ledger { .. } => Step::Read,
         };
         match self.api.request(action) {
