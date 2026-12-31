@@ -1,6 +1,6 @@
 //! One durable admission per account and external idempotency key.
-//! Billing owns the outcome. An admission without a matching hold is
-//! inconclusive, even after a restart. Never re-submit to resolve it.
+//! Wallet evidence takes precedence. Without a hold, only an explicit
+//! pre-dispatch rejection resolves an admission. Never retry to infer status.
 use super::{unavailable, ApiError, Context, Response, SHA256};
 use axum::body::Body;
 use serde_json::json;
@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS console_chat_submissions (
     body_digest BYTEA NOT NULL CHECK(octet_length(body_digest)=32),
     submitted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY(account,request)
-);";
+);
+ALTER TABLE console_chat_submissions ADD COLUMN IF NOT EXISTS rejected_http INTEGER
+    CHECK(rejected_http IN (400,401,402,403,404,429));";
 
 pub(crate) fn valid(id: &str) -> bool {
     id.strip_prefix("bc_").is_some_and(|s| {
@@ -30,7 +32,8 @@ struct Record {
 
 async fn read(db: &PgPool, account: &str, id: &str) -> Result<Record, ApiError> {
     let row = sqlx::query(
-        "SELECT s.body_digest, h.state, u.request IS NOT NULL AS metered
+        "SELECT s.body_digest, s.rejected_http IS NOT NULL AS rejected,
+                h.state, u.request IS NOT NULL AS metered
          FROM (SELECT $1::text AS account,$2::text AS request) q
          LEFT JOIN console_chat_submissions s USING(account,request)
          LEFT JOIN holds h USING(account,request)
@@ -42,9 +45,13 @@ async fn read(db: &PgPool, account: &str, id: &str) -> Result<Record, ApiError> 
     .fetch_optional(db)
     .await?
     .ok_or_else(|| ApiError::new(404, "request_not_found"))?;
-    let status = match row.try_get::<Option<&str>, _>("state")? {
-        Some("settled") if row.try_get::<bool, _>("metered")? => "settled",
-        Some("released") => "released",
+    let status = match (
+        row.try_get::<Option<&str>, _>("state")?,
+        row.try_get::<bool, _>("metered")?,
+    ) {
+        (Some("settled"), true) => "settled",
+        (Some("released"), _) => "released",
+        (None, false) if row.try_get::<bool, _>("rejected")? => "rejected",
         _ => "pending_review",
     };
     Ok(Record {
@@ -78,6 +85,32 @@ pub(super) async fn status(db: &PgPool, account: &str, id: &str) -> Result<Respo
 
 pub(super) fn uncertain(id: &str, http: u16) -> Result<Response, ApiError> {
     response(id, "pending_review", Some((http, "delivery_unconfirmed")))
+}
+
+pub(super) async fn received(
+    db: &PgPool,
+    account: &str,
+    id: &str,
+    reply: Response,
+) -> Result<Response, ApiError> {
+    let http = reply.status().as_u16();
+    if matches!(http, 400..=404 | 429) {
+        let saved = sqlx::query(
+            "UPDATE console_chat_submissions SET rejected_http=$3
+             WHERE account=$1 AND request=$2 AND rejected_http IS NULL
+               AND NOT EXISTS (SELECT FROM holds WHERE account=$1 AND request=$2)
+               AND NOT EXISTS (SELECT FROM relay_console_usage WHERE account=$1 AND request=$2)",
+        )
+        .bind(account)
+        .bind(id)
+        .bind(i32::from(http))
+        .execute(db)
+        .await;
+        if saved.is_err() {
+            return uncertain(id, 503);
+        }
+    }
+    Ok(reply)
 }
 
 pub(super) async fn claim(
