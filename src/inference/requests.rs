@@ -1,0 +1,115 @@
+//! One durable admission per account and external idempotency key.
+//! Billing owns the outcome. An admission without a matching hold is
+//! inconclusive, even after a restart. Never re-submit to resolve it.
+use super::{unavailable, ApiError, Context, Response, SHA256};
+use axum::body::Body;
+use serde_json::json;
+use sqlx::{PgPool, Row};
+
+pub(crate) const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS console_chat_submissions (
+    account TEXT NOT NULL,
+    request TEXT NOT NULL,
+    body_digest BYTEA NOT NULL CHECK(octet_length(body_digest)=32),
+    submitted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(account,request)
+);";
+
+pub(super) fn valid(id: &str) -> bool {
+    id.strip_prefix("bc_").is_some_and(|s| {
+        matches!(s.len(), 32 | 43)
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    })
+}
+
+struct Record {
+    original: Option<Vec<u8>>,
+    status: &'static str,
+}
+
+async fn read(db: &PgPool, account: &str, id: &str) -> Result<Record, ApiError> {
+    let row = sqlx::query(
+        "SELECT s.body_digest, h.state, u.request IS NOT NULL AS metered
+         FROM (SELECT $1::text AS account,$2::text AS request) q
+         LEFT JOIN console_chat_submissions s USING(account,request)
+         LEFT JOIN holds h USING(account,request)
+         LEFT JOIN relay_console_usage u USING(account,request)
+         WHERE s.request IS NOT NULL OR h.request IS NOT NULL",
+    )
+    .bind(account)
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| ApiError::new(404, "request_not_found"))?;
+    let status = match row.try_get::<Option<&str>, _>("state")? {
+        Some("settled") if row.try_get::<bool, _>("metered")? => "settled",
+        Some("released") => "released",
+        _ => "pending_review",
+    };
+    Ok(Record {
+        original: row.try_get("body_digest")?,
+        status,
+    })
+}
+
+fn response(id: &str, status: &str, error: Option<(u16, &str)>) -> Result<Response, ApiError> {
+    let location = format!("/v1/requests/{id}");
+    let mut body = json!({"request_id":id,"status":status,"status_url":location});
+    let http = if let Some((http, code)) = error {
+        body["error"] = json!({"code":code,"message":"Check the original request status. No output is replayed."});
+        http
+    } else {
+        200
+    };
+    Response::builder()
+        .status(http)
+        .header("content-type", "application/json")
+        .header("location", location)
+        .header("x-request-id", id)
+        .body(Body::from(body.to_string()))
+        .map_err(|_| unavailable())
+}
+
+pub(super) async fn status(db: &PgPool, account: &str, id: &str) -> Result<Response, ApiError> {
+    let record = read(db, account, id).await?;
+    response(id, record.status, None)
+}
+
+pub(super) fn uncertain(id: &str, http: u16) -> Result<Response, ApiError> {
+    response(id, "pending_review", Some((http, "delivery_unconfirmed")))
+}
+
+pub(super) async fn claim(
+    db: &PgPool,
+    account: &str,
+    id: &str,
+    body: &[u8],
+) -> Result<Option<Response>, ApiError> {
+    let mut hash = Context::new(&SHA256);
+    hash.update(id.as_bytes());
+    hash.update(body);
+    let fingerprint = hash.finish();
+    let result = sqlx::query(
+        "INSERT INTO console_chat_submissions(account,request,body_digest)
+         SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT FROM holds WHERE account=$1 AND request=$2)
+         ON CONFLICT(account,request) DO NOTHING",
+    )
+    .bind(account)
+    .bind(id)
+    .bind(fingerprint.as_ref())
+    .execute(db)
+    .await?;
+    if result.rows_affected() == 1 {
+        return Ok(None);
+    }
+    let record = read(db, account, id).await?;
+    let code = match record.original.as_deref() {
+        Some(old) if old != fingerprint.as_ref() => "idempotency_conflict",
+        _ => "request_already_submitted",
+    };
+    response(id, record.status, Some((409, code))).map(Some)
+}
+
+#[cfg(test)]
+pub(super) mod tests;

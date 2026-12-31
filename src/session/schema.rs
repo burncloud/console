@@ -89,6 +89,9 @@ pub(crate) async fn migrate(state: &State, ops_password: &str) -> Result<(), Api
         .execute(&mut *tx)
         .await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    sqlx::raw_sql(crate::inference::SCHEMA)
+        .execute(&mut *tx)
+        .await?;
     sqlx::raw_sql(crate::customer::deploy::SCHEMA)
         .execute(&mut *tx)
         .await?;

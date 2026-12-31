@@ -16,8 +16,25 @@ pub(super) struct Chat {
 struct Completion {
     model: String,
     answer: String,
-    input: Option<u64>,
-    output: Option<u64>,
+    input: u64,
+    output: u64,
+    request_id: String,
+    finish_reason: String,
+}
+impl Completion {
+    fn valid(&self, model: &str, cap: u32) -> bool {
+        self.model == model
+            && !self.answer.trim().is_empty()
+            && self.input > 0
+            && (1..=u64::from(cap)).contains(&self.output)
+            && matches!(self.finish_reason.as_str(), "stop" | "length")
+            && self.request_id.strip_prefix("bc_").is_some_and(|value| {
+                matches!(value.len(), 32 | 43)
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            })
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -41,7 +58,7 @@ fn submit(mut session: Signal<Session>, st: Signal<State>) {
     let Some(model) = st.read().market.current().map(|m| m.id.clone()) else {
         return;
     };
-    let request = {
+    let (request, cap) = {
         let mut state = session.write();
         if state.waiting
             || !state.chat.agreed
@@ -66,14 +83,14 @@ fn submit(mut session: Signal<Session>, st: Signal<State>) {
         };
         state.waiting = true;
         state.chat.status = None;
-        req
+        (req, cap)
     };
     spawn(async move {
         let reply = send(request).await;
         let answer = match reply {
             Some((200, body)) => serde_json::from_str::<Completion>(&body)
                 .ok()
-                .filter(|a| a.model == model)
+                .filter(|a| a.valid(&model, cap))
                 .ok_or(502),
             Some((status, _)) => Err(status),
             None => Err(504),
@@ -177,9 +194,38 @@ pub(super) fn view(
         if let Some(a)=&chat.answer{
             div{class:"snippet",
                 div{class:"codebar",bdi{"{a.model}"}
-                if let (Some(x),Some(y))=(a.input,a.output){span{"{w.input} {x} · {w.output} {y} Token"}}}
+                span{"{w.input} {a.input} · {w.output} {a.output} Token"}}
+                p{style:"overflow-wrap:anywhere",
+                    if r.code.starts_with("zh") {"请求号 "} else {"Request ID "}
+                    code{dir:"ltr","{a.request_id}"}" "
+                    {crate::ui::copy_button(st,w.copy,w.copied,a.request_id.clone())}
+                }
+                if a.finish_reason=="length" {
+                    p{if r.code.starts_with("zh") {"已达到输出上限，答案可能不完整。"} else {"Output limit reached. The answer may be incomplete."}}
+                }
                 pre{id:"play-answer",dir:"auto",style:"white-space:pre-wrap;overflow-wrap:anywhere","{a.answer}"}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn trial_requires_the_selected_model_and_a_bounded_receipt() {
+        let mut receipt = Completion {
+            model: "m".into(),
+            answer: "56".into(),
+            input: 6,
+            output: 2,
+            request_id: format!("bc_{}", "a".repeat(32)),
+            finish_reason: "length".into(),
+        };
+        assert!(receipt.valid("m", 2));
+        assert!(!receipt.valid("other", 2));
+        assert!(!receipt.valid("m", 1));
+        receipt.request_id.clear();
+        assert!(!receipt.valid("m", 2));
     }
 }
