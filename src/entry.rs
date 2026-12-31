@@ -261,6 +261,7 @@ async fn pending(
         | "/holds/release"
         | "/price-reviews/confirm"
         | "/price-reviews/reject"
+        | "/deployments/confirm"
         | "/play"
         | "/payments"
         | "/settings/customer-type" => &path[1..],
@@ -412,6 +413,9 @@ fn site_response(
     }
     check_host(req, origin)?;
     let path = req.uri.path();
+    if path.starts_with("/downloads/") && req.uri.query().is_some() {
+        return Err(error(400, "invalid_request"));
+    }
     let mut page = assets.page(path, ops, &req.headers);
     if req.method == "HEAD" {
         if page.is_none() && !ops && req.uri.query().is_none() {

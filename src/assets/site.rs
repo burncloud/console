@@ -2,6 +2,11 @@
 use super::{invalid, pack, serve, strip, HeaderMap, HeaderValue, Packed, Response};
 use std::{collections::BTreeMap, fs, io, io::Read, path::Path};
 
+#[path = "../../web/node_release.rs"]
+mod node_release;
+
+const SETUP: &str = "application/octet-stream";
+
 const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'";
 type Files = BTreeMap<String, Packed>;
 
@@ -52,12 +57,37 @@ fn kind(name: &str) -> Option<&'static str> {
     }
 }
 
+fn executable(buf: &[u8]) -> bool {
+    let Some(offset) = buf.get(0x3c..0x40).and_then(|b| b.try_into().ok()) else {
+        return false;
+    };
+    let offset = u32::from_le_bytes(offset) as usize;
+    if !buf.starts_with(b"MZ") || offset < 64 {
+        return false;
+    }
+    let Some(pe) = buf.get(offset..).filter(|b| b.len() >= 26) else {
+        return false;
+    };
+    let word = |i: usize| u16::from_le_bytes([pe[i], pe[i + 1]]);
+    let sections = usize::from(word(6));
+    let optional = usize::from(word(20));
+    let flags = word(22);
+    let executable_not_dll = flags & 0x2002 == 2;
+    pe.starts_with(b"PE\0\0")
+        && (1..=96).contains(&sections)
+        && executable_not_dll
+        && matches!((word(4), word(24)), (0x014c, 0x10b) | (0x8664, 0x20b))
+        && optional >= if word(24) == 0x10b { 96 } else { 112 }
+        && pe.len() >= 24 + optional + sections * 40
+}
+
 fn load_files(
     dir: &Path,
     prefix: &str,
     origin: &str,
     files: &mut Files,
     remaining: &mut u64,
+    release: Option<&node_release::Release>,
 ) -> io::Result<()> {
     if prefix.matches('/').count() > 5 {
         return Err(invalid());
@@ -68,7 +98,14 @@ fn load_files(
         let name = format!("{prefix}{entry}");
         let ty = item.file_type()?;
         if ty.is_dir() {
-            load_files(&item.path(), &format!("{name}/"), origin, files, remaining)?;
+            load_files(
+                &item.path(),
+                &format!("{name}/"),
+                origin,
+                files,
+                remaining,
+                release,
+            )?;
             continue;
         }
         if !ty.is_file() || files.len() >= 2048 {
@@ -77,17 +114,24 @@ fn load_files(
         if name == "burncloud.live" {
             continue;
         }
-        let mime = kind(&name).ok_or_else(invalid)?;
+        let len = item.metadata()?.len();
+        let mime = if name.starts_with("downloads/") {
+            let record = release.ok_or_else(invalid)?;
+            if record.path() != format!("/{name}") || len != record.bytes {
+                return Err(invalid());
+            }
+            SETUP
+        } else {
+            kind(&name).ok_or_else(invalid)?
+        };
         let limit = if mime == "application/wasm" {
             32 << 20
+        } else if mime == SETUP {
+            *remaining
         } else {
             4 << 20
         };
-        let len = item.metadata()?.len();
-        if !(1..=limit).contains(&len) {
-            return Err(invalid());
-        }
-        if len > *remaining {
+        if !(1..=limit.min(*remaining)).contains(&len) {
             return Err(invalid());
         }
         let mut buf = Vec::new();
@@ -120,7 +164,15 @@ fn load_files(
         }
         let bytes = u64::try_from(buf.len()).map_err(|_| invalid())?;
         *remaining = remaining.checked_sub(bytes).ok_or_else(invalid)?;
-        files.insert(format!("/{name}"), pack(mime, buf));
+        let file = pack(mime, buf);
+        if mime == SETUP {
+            let record = release.ok_or_else(invalid)?;
+            let expected_etag = format!("\"{}\"", record.sha256);
+            if file.etag != expected_etag || !executable(&file.raw) {
+                return Err(invalid());
+            }
+        }
+        files.insert(format!("/{name}"), file);
     }
     Ok(())
 }
@@ -134,7 +186,11 @@ impl Site {
         }
         let mut files = Files::new();
         let mut budget = 96 << 20;
-        load_files(root, "", origin, &mut files, &mut budget)?;
+        let release = node_release::release();
+        load_files(root, "", origin, &mut files, &mut budget, release.as_ref())?;
+        if release.is_some_and(|r| !files.contains_key(&r.path())) {
+            return Err(invalid());
+        }
         for key in [
             "/index.html",
             "/models/index.html",
@@ -197,6 +253,20 @@ impl Site {
             entry
         };
         let mut res = serve(file, headers, !ops);
+        if file.mime == SETUP {
+            if ops {
+                return None;
+            }
+            let name = path.strip_prefix("/downloads/node/")?;
+            res.headers_mut().insert(
+                "content-disposition",
+                HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).ok()?,
+            );
+            res.headers_mut().insert(
+                "x-content-type-options",
+                HeaderValue::from_static("nosniff"),
+            );
+        }
         if file.mime.starts_with("text/html") {
             res.headers_mut()
                 .insert("content-security-policy", HeaderValue::from_static(POLICY));
@@ -211,6 +281,104 @@ impl Site {
 pub(super) mod tests {
     use super::*;
     use axum::{body::Bytes, http::StatusCode};
+
+    fn synthetic_header() -> Vec<u8> {
+        let mut bytes = vec![0; 512];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[60] = 64;
+        bytes[64..68].copy_from_slice(b"PE\0\0");
+        bytes[68..70].copy_from_slice(&0x8664_u16.to_le_bytes());
+        bytes[70] = 1;
+        bytes[84] = 240;
+        bytes[86] = 2;
+        bytes[88..90].copy_from_slice(&0x20b_u16.to_le_bytes());
+        bytes
+    }
+
+    fn fixture(buf: &[u8]) -> node_release::Release {
+        node_release::Release {
+            version: "1.2.3".into(),
+            bytes: buf.len().try_into().unwrap(),
+            sha256: pack(SETUP, buf.to_vec())
+                .etag
+                .to_str()
+                .unwrap()
+                .trim_matches('"')
+                .into(),
+            publisher: "Test fixture".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn reviewed_setup_is_an_exact_customer_attachment() {
+        let root = std::env::temp_dir().join(format!("bc-download-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(root.join("downloads/node")).unwrap();
+        let bytes = synthetic_header();
+        let record = fixture(&bytes);
+        let url = record.path();
+        let path = root.join(&url[1..]);
+        fs::write(&path, &bytes).unwrap();
+        let read = |release: Option<&node_release::Release>| {
+            let mut files = Files::new();
+            let mut budget = 1024;
+            load_files(
+                &root,
+                "",
+                "https://example.org",
+                &mut files,
+                &mut budget,
+                release,
+            )?;
+            Ok::<Site, io::Error>(Site(files))
+        };
+        assert!(read(None).is_err());
+        let site = read(Some(&record)).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("accept-encoding", HeaderValue::from_static("gzip, br"));
+        assert!(site.get(&url, true, &headers).is_none());
+        assert!(site
+            .get("/downloads/node/latest.exe", false, &headers)
+            .is_none());
+        let response = site.get(&url, false, &headers).unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()["content-type"],
+            "application/octet-stream"
+        );
+        assert_eq!(response.headers()["content-length"], "512");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            response.headers()["content-disposition"],
+            "attachment; filename=\"BurnCloud-Node-Setup-1.2.3.exe\""
+        );
+        assert!(!response.headers().contains_key("content-encoding"));
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(body, bytes);
+
+        let mut changed = bytes.clone();
+        changed[511] = 1;
+        fs::write(&path, &changed).unwrap();
+        assert!(read(Some(&record)).is_err());
+        fs::write(&path, &bytes[..511]).unwrap();
+        assert!(read(Some(&record)).is_err());
+        for fake in [b"<html>error</html>".as_slice(), &bytes[..128]] {
+            fs::write(&path, fake).unwrap();
+            assert!(read(Some(&fixture(fake))).is_err());
+        }
+        #[cfg(unix)]
+        {
+            let target = root.join("social.png");
+            fs::write(&target, bytes).unwrap();
+            fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+            assert!(read(Some(&record)).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn customize_public_urls_at_startup() {
         let root = std::env::temp_dir().join(format!("bc-origins-{}", std::process::id()));
@@ -223,7 +391,7 @@ pub(super) mod tests {
         let mut files = Files::new();
         let mut budget = 5000;
         let site = "https://gateway.customer.example:9443";
-        load_files(&root, "", site, &mut files, &mut budget).unwrap();
+        load_files(&root, "", site, &mut files, &mut budget, None).unwrap();
         fs::remove_dir_all(root).unwrap();
         let expected = format!("{site}/v1 {site}/zh-cn/ https://www.burncloud.com.example/");
         for name in pages {
