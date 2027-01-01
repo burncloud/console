@@ -10,6 +10,9 @@ pub(super) fn styles(section: &str) -> Element {
         if matches!(section, "models" | "pricing" | "console") {
             style { "data-section":"market", dangerous_inner_html: MARKET }
         }
+        if section == "models" {
+            style { "data-section":"models", dangerous_inner_html: MODEL_INDEX }
+        }
         if !matches!(section, "home" | "models" | "pricing") {
             style { "data-section":"workspace", dangerous_inner_html: WORKSPACE }
         }
@@ -468,6 +471,73 @@ select option{color:var(--text);background-color:var(--glass)}
 @media(max-height:580px){
   :root[data-edition=modern] #top{min-height:52px}
   :root[data-edition=modern] .providers{min-height:58px;padding-block:5px}
+}
+";
+
+const MODEL_INDEX: &str = r"
+body[data-page=models] {
+  .toolbar{flex-wrap:wrap;gap:12px}
+  .toolbar .tabs{min-width:0}
+  .toolbar .tabs button{min-width:44px;min-height:44px;overflow-wrap:anywhere}
+  .toolbar .search{flex:1 1 18rem;max-width:24rem;min-height:46px}
+  .toolbar .search:focus-within{border-color:var(--hi)}
+  .page .summary{flex-wrap:wrap;gap:.25rem 1rem;line-height:1.5}
+  #count{font-variant-numeric:tabular-nums}
+  .model-name,.model-name h2,.model-card p,.model-id code,.copy-id,.one-model h1{min-width:0;overflow-wrap:anywhere}
+  .model-name small{margin-top:.15rem;line-height:1.45}
+  .model-card .card-title .fav{width:44px;height:44px;margin:0;margin-inline-start:auto;flex:none}
+  .card-title :is(.sigil,.bc-icon){flex:none;width:2rem;height:2rem}
+  .model-id code{white-space:normal;user-select:all;line-height:1.55}
+  .model-card :is(.model-id,.copy-id){
+    display:flex;align-items:center;justify-content:space-between;gap:.5rem;
+    background:var(--control,var(--glass));border:0;margin:.9rem 0 .15rem;
+    min-height:44px;padding:0 .625rem;border-radius:8px;font-size:.875rem
+  }
+  .model-card .model-id code{font:400 .875rem/1.55 var(--mono)}
+  :is(.model-id,.copy-id,.empty,.catalog-notice) .link,.one-model a{
+    display:inline-flex;justify-content:center;align-items:center;min-width:44px;min-height:44px
+  }
+  :is(.model-id,.copy-id) .link{flex:none;max-width:48%;white-space:normal;overflow-wrap:anywhere}
+  .model-card p{flex:none;margin:.6rem 0 1rem;font-size:.9375rem;line-height:1.65}
+  .model-card .tariff{margin-top:auto}
+  .page .tariff,.page .tariff:not(:has(span:nth-child(3))){grid-template-columns:minmax(0,1fr);gap:.42rem;padding-block:.85rem}
+  .page .tariff span,.page .tariff span:nth-child(n){
+    flex-direction:row;justify-content:space-between;align-items:baseline;text-align:start;
+    gap:.25rem .75rem;line-height:1.5;flex-wrap:wrap
+  }
+  .page .tariff span b{
+    margin-inline-start:auto;font:600 .9375rem/1.5 var(--mono);
+    font-variant-numeric:tabular-nums;text-align:right;max-width:100%;overflow-wrap:anywhere
+  }
+  .cards .card-acts{justify-content:flex-start;gap:.35rem .85rem;margin-block-start:.65rem;font-size:.9rem}
+  .cards .card-acts a{min-height:44px;min-width:44px}
+  .cards .card-acts .outline{margin-inline-start:auto;padding-inline:.8rem}
+  .catalog-notice,.cards .empty{
+    grid-column:1/-1;padding:clamp(1rem,3vw,2rem);border:1px solid var(--line);
+    line-height:1.6;overflow-wrap:anywhere
+  }
+  .catalog-notice>.link{margin-inline-end:1.25rem}
+}
+:root[data-edition=modern] body[data-page=models] {
+  .cards{gap:clamp(1rem,1.5vw,1.4rem)}
+  .model-card{
+    background:var(--panel);padding:clamp(1rem,1.55vw,1.5rem);padding-bottom:.85rem;
+    border-radius:14px;box-shadow:none
+  }
+  .model-card .model-name h2{font-size:1.125rem;line-height:1.35}
+  .model-card .tariff{border-block:1px solid var(--line)}
+  .catalog-notice,.cards .empty{background:var(--panel);border-radius:14px}
+}
+@media(max-width:1100px){
+  :root body[data-page=models] .page .toolbar .search{flex:0 0 auto;width:100%;max-width:none}
+}
+@media(max-width:700px){
+  body[data-page=models] .page .toolbar{flex-direction:column-reverse;align-items:stretch}
+  body[data-page=models] .page .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:369px){
+  body[data-page=models] .cards .card-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem}
+  body[data-page=models] .cards .card-acts .outline{grid-column:1/-1;width:100%}
 }
 ";
 

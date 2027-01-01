@@ -37,6 +37,22 @@ fn tariff(region: Region, i: usize) -> Element {
     let (label, m) = (region.w, MODELS[i]);
     rsx! {div{class:"tariff",span{"{label.input} " b{dir:"ltr",{unit(m.input)}}}span{"{label.output} " b{dir:"ltr",{unit(m.output)}}}}}
 }
+pub(crate) fn model_id(st: Signal<State>, r: Region, id: &str) -> Element {
+    rsx! {div{class:"model-id",
+        code{dir:"ltr","{id}"}
+        {copy_button(st,r.w.copy,r.w.copied,id.to_owned())}
+    }}
+}
+pub(crate) fn empty_models(mut st: Signal<State>, r: Region) -> Element {
+    rsx! {div{class:"empty",
+        p{"{r.w.empty}"}
+        button{class:"link",onclick:move |_|{
+            let mut state=st.write();
+            state.filter=0;
+            state.term.clear();
+        },"{r.w.reset}"}
+    }}
+}
 fn plaza(mut st: Signal<State>, region: Region, view: &State) -> Element {
     let label = region.w;
     let q = view.term.trim().to_lowercase();
@@ -65,7 +81,7 @@ fn plaza(mut st: Signal<State>, region: Region, view: &State) -> Element {
      }
      div{class:"summary",span{id:"count","aria-live":"polite","{label.models} · {list.len()}"}span{"{label.rate}"}}
      div{class:"cards",id:"results",
-       if list.is_empty(){div{class:"empty","{label.empty} " button{class:"link",onclick:move |_|{let mut s=st.write();s.filter=0;s.term.clear();},"{label.reset}"}}}
+       if list.is_empty(){{empty_models(st,region)}}
        for i in list{{card(st,region,i,view.account.stars[i])}}
      }
     }}
@@ -75,15 +91,17 @@ fn card(mut st: Signal<State>, region: Region, i: usize, saved: bool) -> Element
     let label = region.w;
     rsx! {article{class:"model-card",
        div{class:"card-title",{mark(i)}
-         div{h2{a{class:"link",href:region.href(&m.slug()),dir:"ltr","{m.name}"}}small{"{m.provider} / "{region.tag_name(m.category)}}}
+         div{class:"model-name",h2{a{class:"link",href:region.href(&m.slug()),dir:"ltr","{m.name}"}}small{"{m.provider} · "{region.tag_name(m.category)}}}
          button{class:"fav","aria-label":format!("{} · {}",label.saved,m.name),"aria-pressed":saved.to_string(),
            onclick:move |_|{let mut s=st.write();s.account.stars[i]= !saved;s.save();},
            if saved{"★"}else{"☆"}}
        }
+       {model_id(st,region,m.id)}
        p{{region.description(i)}}
        {tariff(region,i)}
        div{class:"card-acts",
          a{class:"link",href:region.href(&m.slug()),"{label.detail}"}
+         {target(st,region,i,"pricing",label.estimate,"link")}
          {target(st,region,i,"console/play",label.trial,"outline")}
        }
     }}
