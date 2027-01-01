@@ -3,6 +3,7 @@ mod chat;
 pub(crate) mod identity;
 pub(crate) mod labels;
 mod usage;
+mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn receipt(r: Region) -> &'static str {
     labels::labels(r).receipt
@@ -406,16 +407,16 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         _ => statement(session, r, &state, route == "console"),
     };
     rsx! {
-     section{class:"page",
-      {heading(label.console,"CONTROL ROOM")}
-      div{class:"banner",
-        bdi{class:"customer-name",{icon("profile","new-only")}"{user}"}span{role:"status","{prompt}"}
+     section{class:"page customer-space",
+      style { dangerous_inner_html: workspace::STYLE }
+      div{class:"customer-bar",
+        h1{"{label.console}"}
+        bdi{class:"customer-name",title:"{user}",{icon("profile","new-only")}span{"{user}"}}
         button{class:"link",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::Logout],Some("login")),"{label.logout}"}
       }
+      p{class:"customer-status",role:"status","{prompt}"}
       div{class:"pane",
-       nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
-         a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile","models"][i],"new-only")}"{name}"}
-       }}
+       {workspace::navigation(r,&route)}
        div{class:"dash","data-view":route.clone(),{body}
          {confirmation(session,r,&state)}
          a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
@@ -595,7 +596,11 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         (label.spend, usage.map(|u| dollars(u.amount))),
     ];
     rsx! {
-      {usage::controls(session,r,state,overview)}
+      if overview {
+          div{class:"overview-period",{usage::controls(session,r,state,true)}}
+      } else {
+          {usage::controls(session,r,state,false)}
+      }
       if !filtered {
       div{class:"stats",
         for (title,total) in values{
@@ -603,7 +608,12 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         }
       }
       }
-      if overview { TopUp { session, zh: r.code.starts_with("zh") } }
+      if overview {
+          if usage.is_some_and(|u|u.requests==0) {
+             {workspace::first_call(r)}
+          }
+          TopUp { session, zh: r.code.starts_with("zh") }
+      }
       if let Some(u)=usage{
         div{class:"facts",
            div{span{"{label.requests}"}b{"{u.requests}"}}
