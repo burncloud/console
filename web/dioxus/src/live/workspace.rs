@@ -20,12 +20,17 @@ pub(super) fn navigation(r: Region, route: &str) -> Element {
         .into_iter()
         .find(|(slug, _)| *slug == route)
         .map_or(r.w.console, |(_, name)| name);
+    let switch = match r.code {
+        "en" => "Switch section",
+        "zh-cn" => "切换页面",
+        _ => r.w.menu,
+    };
     rsx! {
         div { class:"customer-rail",{sections(r,route)} }
-        details { key:"{route}", class:"customer-menu",
+        details { class:"customer-menu",
             summary {
-                span { "{current}" }
-                span { "{r.w.menu}" }
+                if route=="console" {span { "{current}" }} else {{icon("overview","new-only")}}
+                span { "{switch}" }
             }
             {sections(r,route)}
         }

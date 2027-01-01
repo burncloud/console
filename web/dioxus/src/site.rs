@@ -60,6 +60,7 @@ async function openPage(url,push){
   const main=document.getElementById('main');
   if(!next||!main){location.assign(target.href);return}
   copyMeta(doc);
+  document.querySelector('.customer-menu[open]')?.removeAttribute('open');
   // Section-specific SSR rules also apply after in-page navigation.
   document.head.querySelectorAll('style[data-section]').forEach(node=>node.remove());
   doc.head.querySelectorAll('style[data-section]').forEach(node=>document.head.append(node.cloneNode(true)));
