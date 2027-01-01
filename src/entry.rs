@@ -478,12 +478,13 @@ async fn route(state: &State, request: Request<Incoming>) -> Reply {
             return Err(error(415, "json_required"));
         }
         let authorization = single(&req.headers, "authorization")?;
+        let idempotency = single(&req.headers, "idempotency-key")?;
         let bytes =
             tokio::time::timeout(Duration::from_secs(10), to_bytes(Body::new(body), 2 << 20))
                 .await
                 .map_err(|_| error(408, "read_timeout"))?
                 .map_err(|_| error(413, "too_large"))?;
-        return crate::inference::api(state, endpoint, authorization, bytes).await;
+        return crate::inference::api(state, endpoint, authorization, idempotency, bytes).await;
     }
     if let Some(page) = site_response(&req, &state.origin, &state.assets, state.ops)? {
         return Ok(page);
