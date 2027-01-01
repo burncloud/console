@@ -462,19 +462,34 @@ pub(crate) async fn resource(state: &State, req: &Parts, body: Body, action: &st
     if state.ops
         || req.method != "POST"
         || req.uri.query().is_some()
-        || ["origin", "cookie", "authorization", "sec-fetch-site"]
-            .iter()
-            .any(|k| req.headers.contains_key(*k))
+        || req.headers.contains_key("authorization")
         || single(&req.headers, "content-type")? != Some("application/json")
     {
         return Err(error(403, "receive_denied"));
     }
-    let signature = single(&req.headers, "x-burncloud-device-signature")?
-        .ok_or_else(|| error(401, "device_required"))?;
+    let signature = single(&req.headers, "x-burncloud-device-signature")?;
+    let web = action == "revoke" && signature.is_none() && req.headers.contains_key("cookie");
+    if !web
+        && ["origin", "cookie", "sec-fetch-site"]
+            .iter()
+            .any(|k| req.headers.contains_key(*k))
+    {
+        return Err(error(403, "receive_denied"));
+    }
     let bytes = tokio::time::timeout(Duration::from_secs(5), to_bytes(body, 16 * 1024))
         .await
         .map_err(|_| error(408, "read_timeout"))?
         .map_err(|_| error(413, "too_large"))?;
+    if web {
+        let csrf = check(req, &state.origin)?;
+        let token =
+            cookie(&req.headers, cookie_name(false))?.ok_or_else(|| error(401, "unauthorized"))?;
+        let (actor, _) = session::verify(state, token, csrf, true).await?;
+        return customer::deploy::authority::retirement::cancel(&state.db, &actor.account, &bytes)
+            .await
+            .map(|v| data(&v));
+    }
+    let signature = signature.ok_or_else(|| error(401, "device_required"))?;
     customer::deploy::authority::dispatch(&state.db, &state.origin, action, signature, &bytes)
         .await
         .map(|v| data(&v))

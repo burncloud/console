@@ -72,7 +72,7 @@ pub(crate) async fn isolated_pool() -> (
     (pool, name, slot, database)
 }
 
-async fn schema_pool(url: &str, schema: String) -> PgPool {
+pub(crate) async fn schema_pool(url: &str, schema: String) -> PgPool {
     PgPoolOptions::new()
         .max_connections(6)
         .after_connect(move |conn, _| {

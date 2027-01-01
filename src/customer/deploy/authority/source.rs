@@ -113,10 +113,13 @@ fn decode(link: &str) -> Option<Ticket> {
     .then_some(t)
 }
 
-pub(super) fn fingerprint(link: &str) -> Result<Vec<u8>, ApiError> {
+pub(super) fn identity(link: &str) -> Result<(String, String), ApiError> {
     let t = decode(link).ok_or_else(unavailable)?;
     let pair = format!("{}:{}", t.addr.id, t.cap);
-    Ok(digest(&SHA256, pair.as_bytes()).as_ref().to_vec())
+    Ok((
+        URL_SAFE_NO_PAD.encode(digest(&SHA256, pair.as_bytes())),
+        t.content.index,
+    ))
 }
 
 impl Seeds {

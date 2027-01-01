@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use source::Seeds;
 use sqlx::{postgres::PgRow, PgConnection, PgPool, Row};
+pub(crate) mod retirement;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -118,7 +119,10 @@ fn scope(row: &PgRow) -> Result<Scope, ApiError> {
 }
 
 const LOCK: &str = "SELECT o.*, floor(extract(epoch FROM o.expires_at)*1000)::bigint AS expires,
- t.snapshot,r.*, a.enabled AND a.role='customer' AS active_account,
+ t.snapshot,r.*, o.receive_approved AND o.receive_key=r.device_key
+ AND o.assignment_epoch=r.epoch AND o.deployment_generation=r.deployment
+ AND o.seed_roots=r.roots AND o.seed_nodes=r.nodes AS enrolled,
+ a.enabled AND a.role='customer' AS active_account,
  r.revoked_at IS NOT NULL AS terminal,r.activated_at IS NOT NULL AS activated
  FROM console_receive_assignments r JOIN console_local_tasks t ON r.task=t.task
  JOIN console_local_offers o ON (o.account,o.intent)=(t.account,t.intent)
@@ -148,7 +152,7 @@ struct Lease {
     binding: String,
 }
 impl Lease {
-    fn load(row: &PgRow, q: &Request) -> Result<Self, ApiError> {
+    fn read(row: &PgRow) -> Result<Self, ApiError> {
         let seeds = Seeds {
             roots: row
                 .try_get::<Vec<String>, _>("roots")?
@@ -160,24 +164,29 @@ impl Lease {
                 .map_err(|_| unavailable())?,
         };
         let generation = row.try_get("generation")?;
-        let binding = hash(&json!([
-            q.binding,
-            seeds.roots,
-            seeds.nodes,
-            row.try_get::<&[u8], _>("device_key")?
-        ]));
-        if q.binding.scope != scope(row)?
-            || (generation > 0 && row.try_get::<Option<&str>, _>("binding")? != Some(&binding))
-        {
-            return Err(denied());
-        }
         Ok(Self {
             seeds,
             generation,
-            binding,
+            binding: row
+                .try_get::<Option<String>, _>("binding")?
+                .unwrap_or_default(),
             ids: row.try_get("ids")?,
             until: row.try_get("until_ms")?,
         })
+    }
+    fn load(row: &PgRow, q: &Request) -> Result<Self, ApiError> {
+        let mut lease = Self::read(row)?;
+        let binding = hash(&json!([
+            q.binding,
+            lease.seeds.roots,
+            lease.seeds.nodes,
+            row.try_get::<&[u8], _>("device_key")?
+        ]));
+        if q.binding.scope != scope(row)? || (lease.generation > 0 && lease.binding != binding) {
+            return Err(denied());
+        }
+        lease.binding = binding;
+        Ok(lease)
     }
     async fn expire(&self, c: &mut PgConnection, task: i64) -> Result<bool, ApiError> {
         if !self.seeds.revoke(&self.ids, true).await {
@@ -191,8 +200,16 @@ impl Lease {
         Ok(true)
     }
     async fn event(&self, c: &mut PgConnection, task: i64, action: &str) -> Result<(), ApiError> {
-        sqlx::query("INSERT INTO console_receive_events(task,generation,action,until_ms) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
-            .bind(task).bind(self.generation).bind(action).bind(self.until).execute(c).await?;
+        sqlx::query(
+            "INSERT INTO console_receive_events(task,generation,action,until_ms)
+             VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+        )
+        .bind(task)
+        .bind(self.generation)
+        .bind(action)
+        .bind(self.until)
+        .execute(c)
+        .await?;
         Ok(())
     }
 }
@@ -200,9 +217,15 @@ fn status(q: &Request, state: &str) -> Value {
     json!({"binding":q.binding,"generation":q.generation,"status":state})
 }
 
-async fn issue(c: &mut PgConnection, q: &Request, lease: &mut Lease, limit: i64) -> ApiResult {
+async fn issue(
+    c: &mut PgConnection,
+    q: &Request,
+    lease: &mut Lease,
+    limit: i64,
+    cap: i64,
+) -> ApiResult {
     let start = now(c).await?;
-    let seconds = 600.min((limit - start) / 1000 - 12);
+    let seconds = cap.min((limit - start) / 1000 - 12);
     if seconds < 60 || lease.generation >= 32 {
         return Err(conflict());
     }
@@ -211,13 +234,17 @@ async fn issue(c: &mut PgConnection, q: &Request, lease: &mut Lease, limit: i64)
     lease.generation += 1;
     lease.until = start + (seconds - 5) * 1000;
     lease.ids = ids;
-    let fingerprints = links
-        .iter()
-        .map(|l| source::fingerprint(l).map(|h| URL_SAFE_NO_PAD.encode(h)))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut fingerprints = Vec::new();
+    let mut tables = Vec::new();
+    for link in &links {
+        let (capability, index) = source::identity(link)?;
+        fingerprints.push(capability);
+        tables.push(index);
+    }
     let updated = sqlx::query(
         "UPDATE console_receive_assignments SET generation=$2,until_ms=$3,
- ids=$4,binding=$5,used=used || $6::text[] WHERE task=$1 AND NOT (used && $6::text[])
+ ids=$4,binding=$5,used=used || $6::text[],piece_tables=$7
+ WHERE task=$1 AND NOT (used && $6::text[]) AND (generation=0 OR piece_tables=$7)
  AND cardinality(ARRAY(SELECT DISTINCT x FROM unnest($6::text[]) x))=3 AND revoked_at IS NULL
  AND $3>floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
     )
@@ -227,10 +254,18 @@ async fn issue(c: &mut PgConnection, q: &Request, lease: &mut Lease, limit: i64)
     .bind(&lease.ids)
     .bind(&lease.binding)
     .bind(fingerprints)
+    .bind(tables)
     .execute(&mut *c)
     .await?;
     if updated.rows_affected() != 1 {
-        return Err(conflict());
+        sqlx::query("UPDATE console_receive_assignments SET ids=$2 WHERE task=$1")
+            .bind(q.task)
+            .bind(&lease.ids)
+            .execute(&mut *c)
+            .await?;
+        lease.generation = q.generation;
+        lease.until = 0;
+        return stop(c, q, lease).await;
     }
     let action = if previous.is_some() {
         "renew"
@@ -257,6 +292,7 @@ async fn change(
     let limit: i64 = row.try_get("expires")?;
     let activated = row.try_get::<bool, _>("activated")?;
     let approved = row.try_get::<bool, _>("approved")?
+        && row.try_get::<Option<bool>, _>("enrolled")? == Some(true)
         && row.try_get::<bool, _>("active_account")?
         && !row.try_get::<bool, _>("revoked")?
         && limit > at
@@ -269,7 +305,21 @@ async fn change(
         return stop(c, q, l).await;
     }
     if action == "authorize" && l.generation == 0 {
-        return issue(c, q, l, limit).await;
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM console_receive_assignments prior
+             JOIN console_local_tasks t ON prior.task=t.task
+             WHERE t.account=$1 AND (t.snapshot::jsonb->>'device')=$2
+             AND prior.task<>$3 AND cardinality(prior.ids)>0)",
+        )
+        .bind(row.try_get::<&str, _>("account")?)
+        .bind(row.try_get::<&str, _>("device")?)
+        .bind(q.task)
+        .fetch_one(&mut *c)
+        .await?;
+        if pending {
+            return Err(conflict());
+        }
+        return issue(c, q, l, limit, row.try_get("receive_seconds")?).await;
     }
     if q.generation == 0 || (action != "status" && q.generation != l.generation) {
         return Err(conflict());
@@ -277,7 +327,16 @@ async fn change(
     if q.generation < l.generation {
         return Ok(json!({"status":status(q,"naturally_expired")}));
     }
-    if at >= l.until || l.ids.is_empty() {
+    let expired = at >= l.until || l.ids.is_empty();
+    if !expired {
+        if !matches!(action, "status" | "activate") || (action == "activate" && activated) {
+            return Err(conflict());
+        }
+        if !matches!(l.seeds.live(&l.ids).await, Ok(true)) {
+            return stop(c, q, l).await;
+        }
+    }
+    if expired || now(c).await? >= l.until {
         if action != "status" && (action != "renew" || activated || l.generation >= 32) {
             return Err(conflict());
         }
@@ -288,16 +347,7 @@ async fn change(
             return Ok(json!({"status":status(q,"naturally_expired")}));
         }
 
-        return issue(c, q, l, limit).await;
-    }
-    if !matches!(action, "status" | "activate") || (action == "activate" && activated) {
-        return Err(conflict());
-    }
-    if !matches!(l.seeds.live(&l.ids).await, Ok(true)) {
-        return stop(c, q, l).await;
-    }
-    if now(c).await? >= l.until {
-        return Err(conflict());
+        return issue(c, q, l, limit, row.try_get("receive_seconds")?).await;
     }
     if action == "activate" {
         let changed = sqlx::query(
@@ -318,9 +368,7 @@ async fn change(
 }
 
 async fn stop(c: &mut PgConnection, q: &Request, l: &Lease) -> ApiResult {
-    sqlx::query("UPDATE console_receive_assignments SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE task=$1")
-        .bind(q.task).execute(&mut *c).await?;
-    l.event(c, q.task, "revoke").await?;
+    retirement::revoke(c, q.task, l).await?;
     Ok(json!({"status":status(q,"revoked")}))
 }
 
@@ -382,7 +430,7 @@ pub(crate) async fn dispatch(
         return Err(denied());
     }
     let mut l = Lease::load(&row, &q)?;
-    let prior = l.generation;
+    let prior_ids = l.ids.clone();
     let result = async {
         let mut response = change(&mut tx, &row, &q, action, &mut l).await?;
         response["nonce"] = json!(q.nonce);
@@ -391,14 +439,12 @@ pub(crate) async fn dispatch(
         Ok::<_, ApiError>(response)
     }
     .await;
-    if result.is_err() && prior != l.generation {
+    if result.is_err() && prior_ids != l.ids {
         l.seeds.revoke(&l.ids, false).await;
     }
     let response = result?;
     if response["status"]["status"] == "revoked" {
-        if !l.ids.is_empty() && !l.seeds.revoke(&l.ids, false).await {
-            return Err(unavailable());
-        }
+        retirement::recover(db, q.task).await?;
         if !matches!(action, "status" | "revoke") {
             return Err(denied());
         }
