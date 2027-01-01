@@ -10,6 +10,9 @@ pub(super) fn styles(section: &str) -> Element {
         if !matches!(section, "home" | "models" | "pricing") {
             style { "data-section":"workspace", dangerous_inner_html: WORKSPACE }
         }
+        if section == "pricing" {
+            style { "data-section":"pricing", dangerous_inner_html: PRICING }
+        }
     }
 }
 
@@ -387,6 +390,91 @@ const MARKET: &str = r#"
   .page .tariff b{font-size:.935rem}
   .page .tariff{gap:.38rem}
   .price-scroll .rates tbody tr{padding-inline:.48em}
+}
+"#;
+
+const PRICING: &str = r#"
+.pricing-page{max-width:1392px;line-height:1.5;overflow-wrap:anywhere}
+.pricing-page .heading{margin-block-end:1.1rem}
+.pricing-page .estimator{
+  grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));
+  gap:1rem 1.25rem;padding:clamp(.95rem,2vw,1.8rem);align-items:stretch
+}
+.pricing-page .preview-quote{grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr))}
+.pricing-page .estimator :is(label,.calcSelect){justify-content:space-between;gap:.45rem;font-size:.94rem}
+.pricing-page .estimator :is(input.qty,.selectmodel){
+  width:100%;min-width:0;min-height:46px;font-size:1rem;font-variant-numeric:tabular-nums
+}
+.pricing-page .estimator .selectmodel span{min-width:0;overflow-wrap:anywhere}
+.pricing-page .estimator input.qty[aria-invalid=true]{border-color:currentColor;border-style:dashed}
+.pricing-page #qty-hint{grid-column:1/-1;margin:0;color:var(--text);font-size:.94rem}
+.pricing-page #qty-hint:empty{display:none}
+.pricing-page .estimator .estimate{
+  grid-column:1/-1;display:flex;align-items:center;flex-flow:row wrap;justify-content:space-between;
+  gap:.4rem 1rem;border:0;border-top:1px solid var(--line);padding:1rem 0 0
+}
+.pricing-page .estimate small{font-size:.94rem;color:var(--body)}
+.pricing-page .estimate output{
+  display:block;min-height:0;line-height:1.25;font-size:clamp(1.25rem,2vw,2rem);
+  font-variant-numeric:tabular-nums;white-space:normal;letter-spacing:-.02em
+}
+.pricing-page .estimator .selected-cost{
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:.65rem 1rem;padding:1rem;background:var(--control,var(--glass));border:1px solid var(--line);
+  border-radius:10px;color:var(--soft);font-size:.9rem
+}
+.pricing-page .preview-quote .selected-cost{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pricing-page .cost-key,.pricing-page .cost-unit{grid-column:1/-1}
+.pricing-page .cost-key{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.25rem 1rem}
+.pricing-page .cost-key>bdi{font-size:1rem;font-weight:600;color:var(--text)}
+.pricing-page .cost-unit{padding-bottom:.55rem;border-bottom:1px solid var(--line)}
+.pricing-page .cost-rate bdi{
+  display:block;margin-top:.18rem;font-variant-numeric:tabular-nums;font-size:1rem;
+  font-weight:600;color:var(--text);white-space:normal
+}
+.pricing-page>.subtext{font-size:.93rem;line-height:1.65;margin-block:.85rem}
+.pricing-page>.actions{gap:.75rem 1.25rem;flex-wrap:wrap;margin-bottom:1.65rem}
+.pricing-page :is(.link,.primary){display:inline-flex;align-items:center;min-height:44px;white-space:normal}
+.pricing-page h2{font-size:clamp(1.1rem,1.45vw,1.4rem);line-height:1.4}
+.pricing-page #catalog-status{margin-block:1rem}
+.pricing-page .price-table{font-variant-numeric:tabular-nums;table-layout:fixed;font-size:1rem}
+.pricing-page .price-table th:first-child{width:34%}
+.pricing-page .price-table tbody tr{cursor:pointer}
+.pricing-page .price-table tbody td{padding-block:.65rem;font-size:1rem}
+.pricing-page .price-table td button{min-width:0;max-width:100%;min-height:44px;white-space:normal;text-align:start;overflow-wrap:anywhere}
+.pricing-page .price-table td small{display:block;color:var(--soft);font-size:.85rem}
+.pricing-page .price-table bdi{white-space:normal;word-break:normal}
+.pricing-page .price-table .rate-label{display:none}
+@media(max-width:1000px){
+  .pricing-page .estimator{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .pricing-page .preview-quote{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pricing-page .calcSelect{grid-column:1/-1}
+}
+@media(max-width:880px){
+  .pricing-page .price-table,.pricing-page .price-table tbody{display:block}
+  .pricing-page .price-table thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .pricing-page .price-table tbody tr{
+    display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:.8rem;padding:.7rem 1rem 1rem;
+    border:1px solid var(--line);border-radius:12px;gap:.4rem;background:var(--panel)
+  }
+  .pricing-page .price-table tbody tr.active{border-color:var(--hi);background:var(--accent-fill,var(--shadow))}
+  .pricing-page .price-table tbody td{display:block;text-align:start;min-width:0;padding:0;border:0}
+  .pricing-page .price-table tbody td:first-child{padding-bottom:.35rem;border-bottom:1px solid var(--line);box-shadow:none}
+  .pricing-page .price-table td button{width:100%;justify-content:space-between}
+  .pricing-page .price-table tbody td:not(:first-child){display:flex;justify-content:space-between;gap:.2rem .8rem;flex-wrap:wrap;align-items:baseline}
+  .pricing-page .price-table .rate-label{display:block;font-size:.89rem;color:var(--soft);margin:0}
+  .pricing-page .preview-rates tbody td:last-child{display:none}
+}
+@media(max-width:660px){
+  :root .pricing-page .estimator,:root .pricing-page .estimator .selected-cost{grid-template-columns:minmax(0,1fr);gap:.8rem}
+  .pricing-page .estimator .selected-cost{padding:.8rem}
+  .pricing-page .cost-rate{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:.2rem .7rem}
+  .pricing-page .cost-rate bdi{margin:0}
+  .pricing-page .estimate output{font-size:1.17rem}
+}
+@media(max-width:440px){
+  .pricing-page .cost-rate bdi,.pricing-page .price-table td:not(:first-child) bdi{flex-basis:100%;text-align:start}
+  .pricing-page .price-table tbody tr{gap:.6rem}
 }
 "#;
 

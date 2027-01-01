@@ -140,24 +140,32 @@ fn pricing(mut st: Signal<State>, region: Region, view: &State) -> Element {
         ),
         _ => ("—".to_string(), "0 – 1,000,000,000".to_string()),
     };
-    rsx! {section{class:"page",
+    rsx! {section{class:"page pricing-page",
       {heading(label.pricing,"TOKEN PRICING")}
-      div{class:"estimator",
-         div{class:"calcSelect",label{"{label.model}"}{selector(st,region,view.account.model)}}
+      div{class:"estimator preview-quote",
+         div{class:"calcSelect",span{"{label.model}"}{selector(st,region,view.account.model)}}
          for (i,n) in [label.input,label.output].into_iter().enumerate(){
-           label{"{n} · Token" input{class:"qty",inputmode:"numeric",dir:"ltr",maxlength:10,autocomplete:"off",value:"{view.counts[i]}","aria-invalid":quantity(&view.counts[i]).is_none().to_string(),oninput:move |ev|st.write().counts[i]=ev.value()}}
+           label{"{n} · Token" input{class:"qty",inputmode:"numeric",dir:"ltr",maxlength:10,autocomplete:"off","aria-describedby":"formula",value:"{view.counts[i]}","aria-invalid":quantity(&view.counts[i]).is_none().to_string(),oninput:move |ev|st.write().counts[i]=ev.value()}}
          }
-         div{class:"estimate",small{"{label.estimate} / USD"}output{id:"estimate",dir:"ltr","{sum}"}}
+         div{class:"estimate",small{"{label.estimate} / USD"}output{id:"estimate",dir:"ltr","aria-live":"polite","{sum}"}}
+         div{class:"selected-cost",
+             div{class:"cost-key",bdi{dir:"ltr","{m.id}"}}
+             span{class:"cost-unit","{label.rate}"}
+             span{class:"cost-rate","{label.input}" bdi{dir:"ltr",{unit(m.input)}}}
+             span{class:"cost-rate","{label.output}" bdi{dir:"ltr",{unit(m.output)}}}
+         }
       }
-      div{id:"formula","{formula}"}p{class:"subtext","{label.disclaimer}"}
+      div{id:"formula",role:"status","{formula}"}p{class:"subtext","{label.disclaimer}"}
       div{class:"table-head",h2{"{label.rate}"}div{class:"actions",
          {input_button(st,"link",label.gpu,Popup::Gpu)}a{class:"link",href:region.href("docs/chat"),"{label.view}"}
       }}
-      table{class:"price-table",
+      table{class:"price-table preview-rates",
         thead{tr{th{"{label.model}"}th{"{label.input}"}th{"{label.output}"}th{"{label.select}"}}}
         tbody{for (i,item) in MODELS.iter().enumerate(){
          tr{class:if view.account.model==i{"active"}else{""},onclick:move |_|st.write().model_choice(i),
-            td{button{dir:"ltr",{mark(i)}"{item.name}"}}td{dir:"ltr",{unit(item.input)}}td{dir:"ltr",{unit(item.output)}}
+            td{button{dir:"ltr","aria-pressed":(view.account.model==i).to_string(),{mark(i)}"{item.name}"}}
+            td{span{class:"rate-label","aria-hidden":"true","{label.input}"}bdi{dir:"ltr",{unit(item.input)}}}
+            td{span{class:"rate-label","aria-hidden":"true","{label.output}"}bdi{dir:"ltr",{unit(item.output)}}}
             td{if view.account.model==i{"{label.selected}"}else{"{label.select}"}}
          }
         }}
