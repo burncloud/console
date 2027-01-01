@@ -305,6 +305,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|_| io::Error::other("health history"))?;
     println!("{}", json!({"customer":customer.origin,"ops":ops.origin}));
+    #[cfg(target_os = "linux")]
+    let _retirement = tokio::spawn({
+        let db = customer.db.clone();
+        async move { customer::deploy::authority::retirement::monitor(&db).await }
+    });
     tokio::select! {
         result=serve(listener,tls.clone(),Arc::new(customer))=>result?,
         result=serve(internal,tls,ops)=>result?,
