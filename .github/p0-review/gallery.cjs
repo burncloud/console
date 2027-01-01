@@ -1,0 +1,19 @@
+const fs=require('node:fs');
+const meta={"home":{"url":"https://github.com/burncloud/console/pull/71","sha":"8a4485c1f0fef801f0f71869d7f9274103b8a75f","number":71},"node":{"url":"https://github.com/burncloud/console/pull/72","sha":"46d2b438bea07acf08a37e821dfaf3e8153838f1","number":72},"models":{"url":"https://github.com/burncloud/console/pull/73","sha":"1936c522417d52293d52d2f4ecd211888392a5df","number":73},"pricing":{"url":"https://github.com/burncloud/console/pull/74","sha":"a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac","number":74}};
+const names={home:"首页",node:"Node 下载",models:"模型目录",pricing:"定价"};
+let rows='',count=0,good=0;
+function get(k){try{return JSON.parse(fs.readFileSync('report/'+k+'.json','utf8'))}catch{return null}}
+for(const slug in names)for(const lang of ['zh-cn','en'])for(const width of [1440,390,320]){
+ const name=slug+'/'+lang+'-'+width+'-',a=get(name+'before'),b=get(name+'after'),c=get(name+'integrated');
+ const pr=meta[slug];
+ const shots=x=>!x?'未生成':x.files.map((f,i)=>'<a href="'+f.path+'"><img decoding="async" loading="lazy" src="'+f.path+'" alt="截图 '+(i+1)+'"></a>').join('');
+ const status=x=>x==null?'待生成':x.good?'已渲染':'需核查';
+ if(a&&b)count++;
+ if(a?.good&&b?.good)good++;
+ rows+='<section data-slug="'+slug+'" data-lang="'+lang+'" data-width="'+width+'"><h2>'+names[slug]+'　'+(lang==='en'?'English':'简体中文')+' · '+width+' px　<a href="'+pr.url+'">#'+pr.number+' ↗</a></h2><div class="grid"><article><h3>改版前 · ed2532f　'+status(a)+'</h3>'+shots(a)+'</article><article><h3>改版后 · '+pr.sha.slice(0,7)+'　'+status(b)+'</h3>'+shots(b)+'</article></div>'+(c?'<details><summary>四项合并验证 · '+status(c)+'</summary>'+shots(c)+'</details>':'')+'</section>'
+}
+const chooser=(key,options)=>'<select aria-label="'+key+'" data-key="'+key+'">'+Object.entries(options).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select>';
+fs.writeFileSync('report/index.html','<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BurnCloud · P0 对照</title><style>*{box-sizing:border-box}body{background:#f4f6fa;color:#172538;font:16px/1.65 system-ui;margin:0 auto;padding:3vw;max-width:2100px}h1{font-size:clamp(28px,4vw,54px);margin:0;letter-spacing:-.04em}p{max-width:69ch}nav{position:sticky;top:0;background:#f4f6faed;padding:14px 0;display:flex;gap:8px;flex-wrap:wrap}select{min-height:44px;padding:8px 16px;font:inherit;border-radius:8px;border:1px solid #bcc8d8;background:#fff}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}article,details{padding:16px;background:#fff;border-radius:12px}details{margin-top:12px}summary{cursor:pointer}img{display:block;max-width:100%;margin:10px auto;border-radius:6px}h3{margin:0;font-size:16px}a{color:#1557bc}section{margin-bottom:56px}small{color:#465e7e}@media(max-width:760px){.grid{display:block}article{margin-bottom:10px}h2{font-size:18px}}</style><small>BURNCLOUD　/　P0　·　'+count+' / 24 组对照　·　'+good+' 组通过截图检查</small><h1>官网页面复核</h1><p>Chrome 真实渲染。手机尺寸为触控模拟，非实体机。两版均使用本地匿名测试目录，价格仅作排版对照。Node 依照未发布记录展示。点开原图可放大。长页面按滚动位置分段，末段会有重叠。截图检查不覆盖全部交互。</p><nav>'+chooser('slug',{all:'全部页面',...names})+chooser('lang',{all:'中英文','zh-cn':'简体中文',en:'English'})+chooser('width',{all:'全部宽度',1440:'1440 px',390:'390 px',320:'320 px'})+'</nav>'+rows+'<script>const controls=[...document.querySelectorAll("select")];function update(){for(const s of document.querySelectorAll("section"))s.hidden=controls.some(x=>x.value!=="all" && s.dataset[x.dataset.key]!==x.value)}for(const c of controls)c.onchange=update;update()</script></html>');
+fs.writeFileSync('report/revisions.json',JSON.stringify({base:'ed2532f5d16a43a583bde56c5e6e543fdacd27d2',meta,count,good},null,2));
+console.log('Screenshot pairs',count,'checks OK',good);
+if(count!==24||good!==24)process.exitCode=1
