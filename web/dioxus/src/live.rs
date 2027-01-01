@@ -456,7 +456,7 @@ const CUSTOMER_AUTH: &str = r"
 #customer-auth .auth-panel{min-width:0;max-width:26rem}
 #customer-auth h1{margin:0 0 1.6rem;font-size:clamp(1.75rem,3vw,2.35rem)}
 #customer-auth #auth{gap:1.1rem;grid-template-columns:minmax(0,1fr)}
-#customer-auth .field{min-width:0;display:grid;gap:.45rem}
+#customer-auth .account-field{min-width:0;display:grid;gap:.45rem}
 #customer-auth #auth label{font-size:1rem;font-weight:600;line-height:1.4}
 #customer-auth #auth input{min-width:0;max-width:100%;min-height:48px;padding-inline:.9rem;font-size:1rem}
 #customer-auth .field-help{font-size:.9rem;line-height:1.55;color:var(--soft)}
@@ -558,7 +558,7 @@ fn auth(
         h1{id:"auth-title",if signup{"{label.signup}"}else{"{label.signin}"}}
         form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},
           "aria-busy":disabled.to_string(),onsubmit:move|ev|{ev.prevent_default();submit();},
-          div{class:"field",
+          div{class:"account-field",
             label{r#for:"username","{label.username}"}
             input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,
                 minlength:3,maxlength:96,spellcheck:false,autocapitalize:"off",
@@ -574,7 +574,7 @@ fn auth(
             }
             if taken{{hint.clone()}}
           }
-          div{class:"field",
+          div{class:"account-field",
             label{r#for:"password","{label.password}"}
             input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,
                 "aria-invalid":invalid.to_string(),"aria-describedby":field_hint("password-help",invalid)}
