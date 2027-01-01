@@ -69,7 +69,7 @@ pub fn page(st: Signal<State>, r: Region) -> Element {
                         code{title:"{share}",span{"{PUBLIC_ORIGIN}"}span{"{path}"}}
                         {copy_button(st,copy,r.w.copied,share.clone())}
                     }
-                    small{{text(r,"On a phone? Open this link on your Windows PC.","手机用户可复制链接，在 Windows 电脑上打开。")}}
+                    small{{text(r,"On a phone? Open this link on your Windows PC.","在 Windows 电脑上打开此链接。")}}
                 }
                 aside{class:"node-guide",
                     h2{{text(r,"Before you install","安装前准备")}}

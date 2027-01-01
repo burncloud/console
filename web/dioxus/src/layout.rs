@@ -62,7 +62,7 @@ const SHELL: &str = r"
 @media(max-width:700px),(pointer:coarse){
   .node-page .node-intro{margin-bottom:16px}
   .node-link{flex-direction:column;align-items:stretch;gap:12px}
-  .node-page .node-link button{background:var(--accent);color:var(--ink);font-weight:600}
+  :root[data-edition=modern] .node-page .node-link button.link{background:var(--hi);color:var(--ink);font-weight:700}
   .node-page .node-link button,.node-guide a{width:100%}
 }
 @media(max-width:1240px){#top .nav .node-nav{display:none}}
