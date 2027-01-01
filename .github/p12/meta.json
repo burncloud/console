@@ -1,0 +1,141 @@
+{
+  "base": "e1630bd873684ebff96e2acde12f6c744330ecef",
+  "pages": {
+    "overview": {
+      "id": "05",
+      "title": "账户概览",
+      "route": "console/",
+      "selector": ".dash:not(#dash) .stats b",
+      "sha": "84cd50bc83010cfd7db518e5aa125f935028e161",
+      "pr": 75
+    },
+    "keys": {
+      "id": "06",
+      "title": "API 密钥",
+      "route": "console/keys/",
+      "selector": ".dash:not(#dash) .key-actions",
+      "sha": "bcda3da7709937d865f334427388ef3d5a164ff6",
+      "pr": 76
+    },
+    "play": {
+      "id": "07",
+      "title": "模型试用",
+      "route": "console/play/",
+      "selector": ".dash:not(#dash) #play-send",
+      "sha": "84bd8afb7a30616fd6896a8875876dddbc7ff5b9",
+      "pr": 77
+    },
+    "usage": {
+      "id": "08",
+      "title": "用量与账单",
+      "route": "console/usage/",
+      "selector": ".dash:not(#dash) .records details",
+      "sha": "fd2684e8e6705da5e1d4dcfcdf2b1f84aef165db",
+      "pr": 78
+    },
+    "nodes": {
+      "id": "09",
+      "title": "设备确认",
+      "route": "console/nodes/",
+      "selector": ".node-release button.primary,.device-card .device-confirm",
+      "sha": "9d8bd1383e45dd4b486bd13a7b4c6dcb2f502934",
+      "pr": 79
+    },
+    "docs": {
+      "id": "10",
+      "title": "API 文档",
+      "route": "docs/",
+      "selector": ".doc",
+      "sha": "840fea007f81da113560126a7b2b96972b74f928",
+      "pr": 80
+    },
+    "chat": {
+      "id": "10",
+      "title": "对话接口",
+      "route": "docs/chat/",
+      "selector": ".doc",
+      "sha": "840fea007f81da113560126a7b2b96972b74f928",
+      "pr": 80
+    },
+    "auth": {
+      "id": "10",
+      "title": "鉴权说明",
+      "route": "docs/auth/",
+      "selector": ".doc",
+      "sha": "840fea007f81da113560126a7b2b96972b74f928",
+      "pr": 80
+    },
+    "models": {
+      "id": "10",
+      "title": "模型接口",
+      "route": "docs/models/",
+      "selector": ".doc",
+      "sha": "840fea007f81da113560126a7b2b96972b74f928",
+      "pr": 80
+    },
+    "errors": {
+      "id": "10",
+      "title": "错误处理",
+      "route": "docs/errors/",
+      "selector": ".doc",
+      "sha": "840fea007f81da113560126a7b2b96972b74f928",
+      "pr": 80
+    },
+    "login": {
+      "id": "11",
+      "title": "登录",
+      "route": "login/",
+      "selector": "#auth #password:not(:disabled)",
+      "sha": "6699f84adb34116829c5e0494709b7caac500973",
+      "pr": 81
+    },
+    "register": {
+      "id": "11",
+      "title": "注册",
+      "route": "register/",
+      "selector": "#auth #password:not(:disabled)",
+      "sha": "6699f84adb34116829c5e0494709b7caac500973",
+      "pr": 81
+    },
+    "profile": {
+      "id": "11",
+      "title": "个人设置",
+      "route": "console/profile/",
+      "selector": ".dash:not(#dash) .preferences",
+      "sha": "6699f84adb34116829c5e0494709b7caac500973",
+      "pr": 81
+    },
+    "contact": {
+      "id": "12",
+      "title": "联系我们",
+      "route": "contact/",
+      "selector": ".doc",
+      "sha": "ae2474095450c51c041869dfda096f2908e061c7",
+      "pr": 82
+    },
+    "terms": {
+      "id": "12",
+      "title": "服务条款",
+      "route": "terms/",
+      "selector": ".doc",
+      "sha": "ae2474095450c51c041869dfda096f2908e061c7",
+      "pr": 82
+    },
+    "privacy": {
+      "id": "12",
+      "title": "隐私政策",
+      "route": "privacy/",
+      "selector": ".doc",
+      "sha": "ae2474095450c51c041869dfda096f2908e061c7",
+      "pr": 82
+    },
+    "missing": {
+      "id": "12",
+      "title": "404",
+      "route": "404.html",
+      "selector": "body.missing",
+      "sha": "ae2474095450c51c041869dfda096f2908e061c7",
+      "pr": 82
+    }
+  }
+}
