@@ -176,6 +176,9 @@ pub(super) async fn api(
                 }
             }
             match forward(state.port, endpoint, key, Some(&id), body).await {
+                Ok(reply) if idempotency.is_some() => {
+                    requests::received(&state.db, &account, &id, reply).await
+                }
                 Err(err) if idempotency.is_some() => requests::uncertain(&id, err.status),
                 result => result,
             }

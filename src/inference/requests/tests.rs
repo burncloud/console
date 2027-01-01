@@ -250,3 +250,177 @@ async fn disconnected_relay_never_causes_an_automatic_retry() {
         "idempotency_conflict"
     );
 }
+
+fn reply(http: u16) -> Response {
+    Response::builder()
+        .status(http)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn only_pre_dispatch_rejections_resolve_without_a_hold() {
+    let database = crate::test_database::acquire();
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database.url)
+        .await
+        .unwrap();
+    schema(&db).await;
+    for http in [
+        200, 399, 400, 401, 402, 403, 404, 405, 408, 409, 428, 429, 430, 502, 503,
+    ] {
+        let id = request_id("a", Some(&http.to_string())).unwrap();
+        let expected = if [400, 401, 402, 403, 404, 429].contains(&http) {
+            "rejected"
+        } else {
+            "pending_review"
+        };
+        assert!(claim(&db, "a", &id, b"original").await.unwrap().is_none());
+        assert!(claim(&db, "b", &id, b"other").await.unwrap().is_none());
+        let actual = received(&db, "a", &id, reply(http)).await.unwrap();
+        assert_eq!(actual.status(), http);
+        assert_eq!(read(&db, "a", &id).await.unwrap().status, expected);
+        assert_eq!(read(&db, "b", &id).await.unwrap().status, "pending_review");
+        let retry = claim(&db, "a", &id, b"original").await.unwrap().unwrap();
+        assert_eq!(retry.status(), 409);
+        assert_eq!(json_body(retry).await["status"], expected);
+        let changed = claim(&db, "a", &id, b"changed").await.unwrap().unwrap();
+        assert_eq!(
+            json_body(changed).await["error"]["code"],
+            "idempotency_conflict"
+        );
+    }
+    db.close().await;
+    let id = request_id("a", Some("failed-write")).unwrap();
+    let unresolved = received(&db, "a", &id, reply(400)).await.unwrap();
+    assert_eq!(unresolved.status(), 503);
+    assert_eq!(unresolved.headers()["x-request-id"], id);
+    assert_eq!(json_body(unresolved).await["status"], "pending_review");
+    for http in [200, 409, 500] {
+        assert_eq!(
+            received(&db, "a", &id, reply(http)).await.unwrap().status(),
+            http
+        );
+    }
+}
+
+#[tokio::test]
+async fn wallet_and_usage_evidence_override_an_earlier_rejection_after_migration() {
+    let database = crate::test_database::acquire();
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database.url)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE console_chat_submissions(
+        account text, request text, body_digest bytea, submitted_at timestamptz default now(),
+        PRIMARY KEY(account,request));
+        INSERT INTO console_chat_submissions(account, request, body_digest)
+         VALUES ('a','old', decode(repeat('00',32),'hex'));",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    schema(&db).await;
+    assert_eq!(
+        read(&db, "a", "old").await.unwrap().status,
+        "pending_review"
+    );
+    received(&db, "a", "old", reply(403)).await.unwrap();
+    sqlx::raw_sql(SCHEMA).execute(&db).await.unwrap();
+    assert_eq!(read(&db, "a", "old").await.unwrap().status, "rejected");
+    sqlx::query("INSERT INTO relay_console_usage VALUES ('a','old')")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        read(&db, "a", "old").await.unwrap().status,
+        "pending_review"
+    );
+    sqlx::query("INSERT INTO holds VALUES ('a','old','open')")
+        .execute(&db)
+        .await
+        .unwrap();
+    for (state, expected) in [
+        ("open", "pending_review"),
+        ("released", "released"),
+        ("settled", "settled"),
+    ] {
+        sqlx::query("UPDATE holds SET state=$1 WHERE request='old'")
+            .bind(state)
+            .execute(&db)
+            .await
+            .unwrap();
+        assert_eq!(read(&db, "a", "old").await.unwrap().status, expected);
+    }
+}
+
+#[tokio::test]
+async fn gateway_rejection_is_queryable_and_replay_cannot_call_the_gateway() {
+    let database = crate::test_database::acquire();
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database.url)
+        .await
+        .unwrap();
+    schema(&db).await;
+    let key = format!("{}.{}", "a".repeat(32), "b".repeat(64));
+    let bearer = format!("Bearer {key}");
+    sqlx::query("CREATE TEMP TABLE api_keys(key_id text,account text,status text,hash text)")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO api_keys VALUES ($1,'a','active',encode($2,'hex'))")
+        .bind(&key[..32])
+        .bind(ring::digest::digest(&SHA256, key.as_bytes()).as_ref())
+        .execute(&db)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut state = crate::test_state(db.clone(), false);
+    state.port = listener.local_addr().unwrap().port();
+    let body = Bytes::from_static(br#"{"model":"unavailable"}"#);
+    let id = request_id("a", Some("opaque")).unwrap();
+    let relay = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let handler =
+            hyper::service::service_fn(|req: hyper::Request<hyper::body::Incoming>| async {
+                assert_eq!(req.headers()["idempotency-key"], id);
+                let _ = to_bytes(Body::new(req.into_body()), 256).await.unwrap();
+                Ok::<_, std::convert::Infallible>(reply(404))
+            });
+        hyper::server::conn::http1::Builder::new()
+            .serve_connection(hyper_util::rt::TokioIo::new(socket), handler)
+            .await
+            .unwrap();
+    };
+    let call = api(
+        &state,
+        Endpoint::Chat,
+        Some(&bearer),
+        Some("opaque"),
+        body.clone(),
+    );
+    let ((), result) = tokio::join!(relay, call);
+    let result = result.unwrap();
+    assert_eq!(result.status(), 404);
+    assert_eq!(result.headers()["x-request-id"], id);
+    let fresh = crate::test_state(db, false);
+    let retry = api(&fresh, Endpoint::Chat, Some(&bearer), Some("opaque"), body)
+        .await
+        .unwrap();
+    assert_eq!(retry.status(), 409);
+    assert_eq!(json_body(retry).await["status"], "rejected");
+    let lookup = api(
+        &fresh,
+        Endpoint::Status(&id),
+        Some(&bearer),
+        None,
+        Bytes::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(json_body(lookup).await["status"], "rejected");
+}
