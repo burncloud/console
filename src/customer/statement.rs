@@ -23,13 +23,14 @@ const CHARGES: &str = "
         AND d.reference=h.request AND d.entry_key=h.hold_key
     ) s ON TRUE
     WHERE h.account=$1 AND h.state='settled' AND e.currency='usd'
-      AND e.at >= $2 AND e.at < $3 AND e.id=s.first_debit AND s.debits>s.refunds";
+      AND e.at >= $2 AND e.at < $3 AND e.id=s.first_debit AND s.debits>s.refunds
+      AND ($4::text IS NULL OR h.request=$4)";
 
 const CREDITS: &str = "
     SELECT id,at,reference,amount,NULL::bigint AS basis_id,'credit'::text AS kind
     FROM entries
     WHERE account_id=$1 AND account_kind='available' AND reference_kind='credit'
-      AND direction='credit' AND currency='usd' AND at >= $2 AND at < $3";
+      AND direction='credit' AND currency='usd' AND at >= $2 AND at < $3 AND $4::text IS NULL";
 
 pub(super) async fn balance(db: &PgPool, account: &str) -> ApiResult {
     let row = sqlx::query(
@@ -52,6 +53,33 @@ struct Window<'a> {
     limit: u16,
     cursor: Option<(i64, i64)>,
     kind: &'a str,
+    request_id: Option<String>,
+}
+
+fn request_id(raw: &str) -> Result<String, ApiError> {
+    if raw.is_empty() || raw.len() > 255 * 3 {
+        return Err(invalid());
+    }
+    let mut bytes = raw.bytes();
+    let mut id = String::new();
+    while let Some(byte) = bytes.next() {
+        let decoded = if byte == b'%' {
+            let mut nibble = || {
+                bytes
+                    .next()
+                    .and_then(|b| char::from(b).to_digit(16))
+                    .ok_or_else(invalid)
+            };
+            u8::try_from(nibble()? * 16 + nibble()?).map_err(|_| invalid())?
+        } else {
+            byte
+        };
+        if !decoded.is_ascii_graphic() || id.len() == 255 {
+            return Err(invalid());
+        }
+        id.push(char::from(decoded));
+    }
+    Ok(id)
 }
 
 fn number(raw: &str) -> Result<i64, ApiError> {
@@ -72,7 +100,7 @@ fn cursor(raw: &str) -> Result<(i64, i64), ApiError> {
 }
 
 fn window(query: &str, ledger: bool) -> Result<Window<'_>, ApiError> {
-    if query.len() > 512 {
+    if query.len() > 1024 {
         return Err(invalid());
     }
     let mut params = BTreeMap::new();
@@ -88,7 +116,11 @@ fn window(query: &str, ledger: bool) -> Result<Window<'_>, ApiError> {
         .map(number)
         .transpose()?
         .unwrap_or(i64::MAX);
-    if since >= until || (!ledger && !params.is_empty()) {
+    let request_id = params.remove("request_id").map(request_id).transpose()?;
+    if since >= until
+        || (!ledger && !params.is_empty())
+        || (query.len() > 512 && request_id.is_none())
+    {
         return Err(invalid());
     }
     let limit = number(params.remove("limit").unwrap_or("10"))?;
@@ -96,6 +128,7 @@ fn window(query: &str, ledger: bool) -> Result<Window<'_>, ApiError> {
     let cursor = params.remove("cursor").map(cursor).transpose()?;
     let kind = params.remove("kind").unwrap_or("all");
     if !matches!(kind, "credit" | "charge" | "all")
+        || (request_id.is_some() && kind == "credit")
         || !(1..=200).contains(&limit)
         || !params.is_empty()
     {
@@ -107,6 +140,7 @@ fn window(query: &str, ledger: bool) -> Result<Window<'_>, ApiError> {
         limit,
         cursor,
         kind,
+        request_id,
     })
 }
 
@@ -129,6 +163,7 @@ pub(super) async fn usage(db: &PgPool, account: &str, query: &str) -> ApiResult 
         .bind(account)
         .bind(range.since)
         .bind(range.until)
+        .bind(range.request_id.as_deref())
         .fetch_one(db)
         .await?;
     Ok(json!({
@@ -167,13 +202,14 @@ pub(super) async fn ledger(db: &PgPool, account: &str, query: &str) -> ApiResult
         let check = format!(
             "SELECT EXISTS (
                 SELECT 1 FROM ({visible}) t
-                WHERE at=$4 AND id=$5 AND ($6='all' OR kind=$6)
+                WHERE at=$5 AND id=$6 AND ($7='all' OR kind=$7)
              )"
         );
         let found: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(check))
             .bind(account)
             .bind(range.since)
             .bind(range.until)
+            .bind(range.request_id.as_deref())
             .bind(at)
             .bind(id)
             .bind(range.kind)
@@ -193,9 +229,9 @@ pub(super) async fn ledger(db: &PgPool, account: &str, query: &str) -> ApiResult
                 u.input_tokens,u.cached_input_tokens,u.output_tokens
          FROM (
             SELECT * FROM ({visible}) t
-            WHERE ($4::bigint IS NULL OR (at,id)<($4::bigint,$5::bigint))
-              AND ($6='all' OR kind=$6)
-            ORDER BY at DESC,id DESC LIMIT $7
+            WHERE ($5::bigint IS NULL OR (at,id)<($5::bigint,$6::bigint))
+              AND ($7='all' OR kind=$7)
+            ORDER BY at DESC,id DESC LIMIT $8
          ) l
          LEFT JOIN settlement_bases b ON b.id=l.basis_id
            AND b.selling_input_currency='usd' AND b.selling_cached_input_currency='usd'
@@ -207,6 +243,7 @@ pub(super) async fn ledger(db: &PgPool, account: &str, query: &str) -> ApiResult
         .bind(account)
         .bind(range.since)
         .bind(range.until)
+        .bind(range.request_id.as_deref())
         .bind(range.cursor.map(|(at, _)| at))
         .bind(range.cursor.map(|(_, id)| id))
         .bind(range.kind)
@@ -249,6 +286,30 @@ pub(super) async fn ledger(db: &PgPool, account: &str, query: &str) -> ApiResult
 #[cfg(test)]
 mod tests {
     use super::window;
+
+    #[test]
+    fn request_filter_decodes_once_and_rejects_ambiguous_queries() {
+        for ledger in [false, true] {
+            let filter = window("request_id=req%26a%3Db%2B%2520%23", ledger).unwrap();
+            assert_eq!(filter.request_id.as_deref(), Some("req&a=b+%20#"));
+            assert!(window(&format!("request_id={}", "%3F".repeat(255)), ledger).is_ok());
+            for bad in [
+                "",
+                "%",
+                "%2",
+                "%zz",
+                "%00",
+                "%20",
+                "%FF",
+                "x&request_id=y",
+                "x&kind=credit",
+                "x&account=y",
+            ] {
+                assert!(window(&format!("request_id={bad}"), ledger).is_err());
+            }
+            assert!(window(&format!("request_id={}", "x".repeat(256)), ledger).is_err());
+        }
+    }
 
     #[test]
     fn accepts_a_literal_cursor_and_a_valid_window() {

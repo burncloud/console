@@ -58,11 +58,58 @@ async fn reject_invisible_cursors(db: &sqlx::PgPool) {
         ("a", "cursor=100.8", "unresolved"),
         ("a", "cursor=100.9", "zero charge"),
         ("a", "cursor=100.99", "unknown entry"),
+        ("a", "request_id=old&cursor=100.1", "different request"),
+        ("a", "request_id=r&cursor=100.4", "same-named credit"),
+        (
+            "a",
+            "request_id=r&cursor=100.5",
+            "same request in another account",
+        ),
     ] {
         let error = statement::ledger(db, account, query)
             .await
             .expect_err("reject foreign or invisible cursor");
         assert_eq!(error.status, 400, "{account} {query} ({reason})");
+    }
+}
+
+async fn verify_request_lookup(db: &sqlx::PgPool) {
+    for (account, amount, input, version) in [("a", "500", "10", "v1"), ("b", "999", "20", "v2")] {
+        let totals = statement::usage(db, account, "request_id=r").await.unwrap();
+        let page = statement::ledger(db, account, "request_id=%72&limit=1")
+            .await
+            .unwrap();
+        assert_eq!(totals["requests"], 1);
+        assert_eq!(totals["amount"], amount);
+        assert_eq!(totals["input_tokens"], input);
+        assert_eq!(page["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(page["next_cursor"], json!(null));
+        let row = &page["entries"][0];
+        assert_eq!(row["kind"], "charge");
+        assert_eq!(row["amount"], amount);
+        assert_eq!(row["input_tokens"], input);
+        assert_eq!(row["basis"]["version"], version);
+    }
+    let after = statement::ledger(db, "a", "request_id=r&cursor=100.1")
+        .await
+        .unwrap();
+    assert_eq!(after["entries"], json!([]));
+    for (account, query) in [
+        ("a", "request_id=r&until=100"),
+        ("b", "request_id=old"),
+        ("a", "request_id=pending"),
+        ("a", "request_id=released"),
+        ("a", "request_id=r%26kind%3Dcredit"),
+        ("a", "request_id=%25"),
+    ] {
+        assert_eq!(
+            statement::ledger(db, account, query).await.unwrap()["entries"],
+            json!([])
+        );
+        assert_eq!(
+            statement::usage(db, account, query).await.unwrap()["requests"],
+            0
+        );
     }
 }
 
@@ -133,6 +180,7 @@ async fn settled_charges_and_credits_are_distinct_and_scoped_to_the_account() {
     assert_eq!(first["entries"][0]["basis"], json!(null));
     assert_eq!(first["entries"][0]["input_tokens"], json!(null));
     reject_invisible_cursors(&db).await;
+    verify_request_lookup(&db).await;
     let end = statement::ledger(&db, "a", "cursor=100.4&kind=credit")
         .await
         .expect("valid cursor at the end of the filtered ledger");
@@ -188,12 +236,36 @@ async fn only_valid_effective_selling_prices_for_listed_channels_are_public() {
         json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62"}]})
     );
     assert_eq!(
-        prices(&db).await.expect("prices"),
+        prices(&db, Some("alice")).await.expect("prices"),
         json!({"prices":[{
             "model":"m","channel":"a","input":"51","cached_input":"51","output":"62",
             "effective_at":2,"cached_fallback":true
         }]})
     );
+    sqlx::raw_sql(r#"
+        ALTER TABLE catalog_feed_names ADD COLUMN upstream text;
+        CREATE TEMP TABLE relay_local_grants(model text PRIMARY KEY,binding jsonb,revoked boolean,expires_at timestamptz);
+        CREATE TEMP TABLE relay_local_customers(model text,account text,revision bigint,expires_at timestamptz,revoked boolean);
+        INSERT INTO catalog VALUES ('m','foreign','listed');
+        INSERT INTO selling_price_versions VALUES ('m','foreign',1,0,2,1,'USD','USD','USD');
+        INSERT INTO relay_local_grants VALUES ('m','{"model":"m","channel":"a","alias":"internal","identity":{"region":"sg","revision":4,"gpu":"hidden"}}',false,now()+interval '5 min');
+        INSERT INTO relay_local_customers VALUES ('m','alice',4,now()+interval '5 min',false),('m','bob',3,now()+interval '5 min',false);
+    "#).execute(&db).await.unwrap();
+    let public = public_catalog(&db).await.unwrap();
+    assert_eq!(
+        public,
+        json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62","processing_region":"sg"}]})
+    );
+    assert_eq!(
+        prices(&db, Some("alice")).await.unwrap()["prices"][0]["channel"],
+        "a"
+    );
+    assert_eq!(prices(&db, Some("bob")).await.unwrap()["prices"], json!([]));
+    sqlx::query("UPDATE relay_local_grants SET revoked=true")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(public_catalog(&db).await.unwrap()["prices"], json!([]));
 }
 
 #[tokio::test]

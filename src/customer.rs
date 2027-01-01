@@ -1,4 +1,5 @@
 //! Customer-only endpoints. The authenticated session supplies the account for every operation.
+pub(crate) mod deploy;
 mod statement;
 
 use crate::{Actor, ApiError, ApiResult, State};
@@ -56,13 +57,15 @@ pub(crate) async fn dispatch(
     }
     let account = &actor.account;
     match (method, path) {
+        ("GET", "/deployments") => deploy::list(&state.db, account).await,
+        ("POST", "/deployments/confirm") => deploy::confirm(&state.db, account, body).await,
         ("POST", "/play") => crate::inference::play(state, account, body).await,
         ("GET", "/balance") => statement::balance(&state.db, account).await,
         ("POST", "/payments") => crate::stripe::create(state, account, body).await,
         ("GET", "/payments") => crate::stripe::status(state, account, query).await,
         ("GET", "/usage") => statement::usage(&state.db, account, query).await,
         ("GET", "/ledger") => statement::ledger(&state.db, account, query).await,
-        ("GET", "/prices") => prices(&state.db).await,
+        ("GET", "/prices") => prices(&state.db, Some(account)).await,
         ("GET", "/keys") => list_keys(&state.identity, account, query).await,
         ("POST", "/keys") => {
             parse::<Empty>(body)?;
@@ -177,38 +180,66 @@ async fn deactivate(state: &State, account: &str, key: Confirmation, revoke: boo
 }
 
 pub(super) async fn public_catalog(db: &sqlx::PgPool) -> ApiResult {
-    let value = prices(db).await?;
+    let value = prices(db, None).await?;
     let mut rows = Vec::new();
     for row in value["prices"].as_array().ok_or_else(invalid)? {
-        rows.push(json!({"model":row["model"],"input":row["input"],"cached_input":row["cached_input"],"output":row["output"]}));
+        let mut public = json!({"model":row["model"],"input":row["input"],"cached_input":row["cached_input"],"output":row["output"]});
+        if let Some(region) = row.get("processing_region") {
+            public["processing_region"] = region.clone();
+        }
+        rows.push(public);
     }
     Ok(json!({"prices":rows}))
 }
 
-async fn prices(db: &sqlx::PgPool) -> ApiResult {
-    let rows = sqlx::query(
-        "SELECT c.model, c.channel, p.input_minor, p.cached_input_minor, p.output_minor, p.effective_at
-         FROM catalog c JOIN LATERAL (
+async fn prices(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
+    let local: bool = sqlx::query_scalar("SELECT to_regclass('relay_local_grants') IS NOT NULL")
+        .fetch_one(db)
+        .await?;
+    let (join, region, visible) = if local {
+        ("LEFT JOIN relay_local_grants g ON g.model=c.model",
+        "g.binding#>>'{identity,region}'",
+        "(g.model IS NULL OR (
+            NOT g.revoked AND isfinite(g.expires_at) AND g.expires_at>statement_timestamp()
+            AND g.binding->>'model'=c.model AND g.binding->>'channel'=c.channel
+            AND g.binding#>>'{identity,region}' ~ '^[A-Za-z0-9_.:-]{1,128}$'
+            AND (NOT EXISTS(SELECT FROM catalog_feed_channels f WHERE f.channel=c.channel)
+              OR EXISTS(SELECT FROM catalog_feed_names n WHERE n.channel=c.channel AND n.model=c.model
+                         AND n.upstream=g.binding->>'alias'))
+            AND ($1::text IS NULL OR EXISTS(
+                SELECT FROM relay_local_customers a WHERE a.model=c.model AND a.account=$1
+                AND NOT a.revoked AND a.expires_at>statement_timestamp()
+                AND a.revision::text=g.binding#>>'{identity,revision}'))
+        ))")
+    } else {
+        ("", "NULL::text", "($1::text IS NULL OR $1<>'')")
+    };
+    let sql=format!(
+        "SELECT c.model, c.channel, p.input_minor, p.cached_input_minor, p.output_minor, p.effective_at,
+                {region} AS processing_region
+         FROM catalog c {join} JOIN LATERAL (
            SELECT input_minor, cached_input_minor, output_minor, effective_at, input_currency, cached_input_currency, output_currency
            FROM selling_price_versions
            WHERE model=c.model AND channel=c.channel
              AND effective_at<=FLOOR(EXTRACT(EPOCH FROM statement_timestamp())*1000)::bigint
            ORDER BY effective_at DESC LIMIT 1
          ) p ON TRUE
-         WHERE c.status='listed' AND (NOT EXISTS(SELECT FROM catalog_feed_channels f WHERE f.channel=c.channel)
+         WHERE {visible} AND c.status='listed' AND (NOT EXISTS(SELECT FROM catalog_feed_channels f WHERE f.channel=c.channel)
            OR EXISTS(SELECT FROM catalog_feed_names n WHERE n.channel=c.channel AND n.model=c.model))
            AND p.input_currency='USD' AND p.cached_input_currency='USD' AND p.output_currency='USD'
            AND p.cached_input_minor>=0 AND p.input_minor>0 AND p.output_minor>0 AND p.cached_input_minor<=p.input_minor
-         ORDER BY c.model,c.channel",
-    )
-    .fetch_all(db)
-    .await?;
+         ORDER BY c.model,c.channel"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(account)
+        .fetch_all(db)
+        .await?;
     let mut prices = Vec::with_capacity(rows.len());
     for row in rows {
         let input: i64 = row.try_get("input_minor")?;
         let cached: i64 = row.try_get("cached_input_minor")?;
         let effective = if cached == 0 { input } else { cached };
-        prices.push(json!({
+        let mut quote = json!({
             "model":row.try_get::<&str,_>("model")?,
             "channel":row.try_get::<&str,_>("channel")?,
             "input":input.to_string(),
@@ -216,7 +247,13 @@ async fn prices(db: &sqlx::PgPool) -> ApiResult {
             "cached_fallback":cached==0,
             "output":row.try_get::<i64,_>("output_minor")?.to_string(),
             "effective_at":row.try_get::<i64,_>("effective_at")?
-        }));
+        });
+        if account.is_none() {
+            if let Some(region) = row.try_get::<Option<&str>, _>("processing_region")? {
+                quote["processing_region"] = json!(region);
+            }
+        }
+        prices.push(quote);
     }
     Ok(json!({"prices":prices}))
 }
