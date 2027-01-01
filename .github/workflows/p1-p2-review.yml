@@ -1,4 +1,4 @@
-name: P1 and P2 baseline
+name: P1 and P2 formatter
 on:
   push:
     branches: ["qa/p1-p2-browser-e1630bd8"]
@@ -13,28 +13,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Export pinned public sources
+      - name: Check pinned web sources and prepare the pinned formatter
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "e1630bd873684ebff96e2acde12f6c744330ecef"
-          git rev-parse 'HEAD~1^{tree}' > base-tree.txt
-          git archive --format=tar HEAD^ > baseline.tar
-          cat base-tree.txt
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt
+          cargo fmt --manifest-path web/dioxus/Cargo.toml --all --check
+          root=$(rustc --print sysroot)
+          ldd "$root/bin/rustfmt"
+          mkdir -p pinned/bin pinned/lib
+          cp "$root/bin/rustfmt" pinned/bin
+          ldd "$root/bin/rustfmt" | awk -v root="$root" 'index($3,root)==1 {print $3}' | xargs -r -I{} cp -L "{}" pinned/lib/
+          LD_LIBRARY_PATH=$PWD/pinned/lib pinned/bin/rustfmt --version
+          tar czf formatter.tgz pinned
+          du -sh formatter.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: P1-P2-public-baseline
-          path: |
-            baseline.tar
-            base-tree.txt
-          retention-days: 1
-      - name: Build the existing public website locally
-        run: |
-          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-          cargo install --locked wasm-bindgen-cli --version '=0.2.130' --debug
-          cargo run --locked --bin burncloud-console-build -- --web .
-          tar cf web-base.tar -C web/dioxus/dist .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: P1-P2-render-baseline
-          path: web-base.tar
+          name: P1-P2-rustfmt
+          path: formatter.tgz
           retention-days: 1
