@@ -626,3 +626,5 @@ async fn stale_actor_cannot_issue_or_read_a_receipt_after_logout() {
     }
     remove_schema(&db, schema).await;
 }
+
+mod roles;
