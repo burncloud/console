@@ -9,6 +9,7 @@ use tokio::net::UnixStream;
 
 static GRANTS: Mutex<Vec<(usize, String, Instant)>> = Mutex::new(Vec::new());
 pub(super) static OTHER_INDEX: AtomicBool = AtomicBool::new(false);
+pub(super) static FAIL_AFTER_ARCHIVES: AtomicBool = AtomicBool::new(false);
 pub(super) static OFFLINE: AtomicBool = AtomicBool::new(false);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -100,6 +101,9 @@ fn respond(pool: usize, request: &Value) -> Value {
                 "lease_seconds":seconds,"expires_at_utc":expires});
             if pool == 0 {
                 response["archives"] = json!(archives);
+                if FAIL_AFTER_ARCHIVES.swap(false, Ordering::SeqCst) {
+                    OFFLINE.store(true, Ordering::SeqCst);
+                }
             } else {
                 response["grant_id"] = json!(ids[0]);
             }

@@ -1,6 +1,6 @@
 //! Private Linux resident control protocol. Ticket bytes never enter SQL or errors.
 use super::super::valid_hex;
-use super::{plan, unavailable};
+use super::{plan, unavailable, PgConnection, PgPool};
 use crate::ApiError;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ring::digest::{digest, SHA256};
@@ -170,41 +170,68 @@ impl Seeds {
         Ok(true)
     }
 
+    pub(super) async fn withdraw(&self, pool: usize, id: &str, require_live: bool) -> bool {
+        if !valid_hex(id, 32) || self.status(pool).await.is_err() {
+            return false;
+        }
+        let body = json!({"action":"revoke","grant_id":id});
+        request(&self.roots[pool], body).await.is_ok_and(|r| {
+            r["grant_id"] == id
+                && r["revoked"]
+                    .as_bool()
+                    .is_some_and(|removed| removed || !require_live)
+        })
+    }
+
     pub(super) async fn revoke(&self, ids: &[String], require_live: bool) -> bool {
         let mut ok = ids.len() == 3;
         for (i, id) in ids.iter().take(3).enumerate() {
-            if !valid_hex(id, 32) || self.status(i / 2).await.is_err() {
-                ok = false;
-                continue;
-            }
-            let body = json!({"action":"revoke","grant_id":id});
-            ok &= request(&self.roots[i / 2], body).await.is_ok_and(|r| {
-                r["grant_id"] == *id
-                    && r["revoked"]
-                        .as_bool()
-                        .is_some_and(|removed| removed || !require_live)
-            });
+            ok &= self.withdraw(i / 2, id, require_live).await;
         }
         ok
     }
 
-    async fn collect(&self, seconds: u64, ids: &mut Vec<String>) -> Result<Vec<String>, ApiError> {
+    async fn collect(
+        &self,
+        seconds: u64,
+        batches: &mut [Vec<String>; 2],
+        log: &mut PgConnection,
+        task: i64,
+    ) -> Result<Vec<String>, ApiError> {
         let mut links = Vec::new();
-        for pool in 0..2 {
+        for (pool, ids) in batches.iter_mut().enumerate() {
             self.status(pool).await?;
             let body = json!({"action":"issue","seconds":seconds});
             let reply = request(&self.roots[pool], body).await?;
-            let bundle = reply["grant_ids"].as_array().ok_or_else(unavailable)?;
-            for id in bundle.iter().take(2 - pool).filter_map(Value::as_str) {
-                ids.push(id.to_owned());
+            let bundle = reply["grant_ids"].as_array();
+            for id in bundle.into_iter().flatten().filter_map(Value::as_str) {
+                if valid_hex(id, 32) {
+                    ids.push(id.to_owned());
+                }
             }
+            if let Some(id) = reply["grant_id"].as_str().filter(|id| valid_hex(id, 32)) {
+                if !ids.iter().any(|x| x == id) {
+                    ids.push(id.to_owned());
+                }
+            }
+            sqlx::query("INSERT INTO console_receive_orphans(task,model,ids) VALUES($1,$2,$3)")
+                .bind(task)
+                .bind(pool == 1)
+                .bind(ids.as_slice())
+                .execute(&mut *log)
+                .await?;
+            let bundle = bundle.ok_or_else(unavailable)?;
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| unavailable())?
                 .as_secs();
             let expires = reply["expires_at_utc"].as_u64().ok_or_else(unavailable)?;
             if bundle.len() != 2 - pool
-                || ids.len() != 2 + pool
+                || !bundle
+                    .iter()
+                    .zip(ids.as_slice())
+                    .all(|(slot, id)| slot == id)
+                || ids.len() != 2 - pool
                 || reply["lease_seconds"] != seconds
                 || !((seconds - 2)..=seconds).contains(&expires.saturating_sub(now))
             {
@@ -221,27 +248,46 @@ impl Seeds {
                 }
                 links.push(link.to_owned());
             }
-            if links.len() != ids.len() {
+            if links.len() != 2 + pool {
                 return Err(unavailable());
             }
         }
-        self.live(ids)
-            .await?
-            .then_some(links)
-            .ok_or_else(unavailable)
+        Ok(links)
     }
 
-    pub(super) async fn issue(&self, seconds: i64) -> Result<(Vec<String>, Vec<String>), ApiError> {
+    pub(super) async fn issue(
+        &self,
+        seconds: i64,
+        db: &PgPool,
+        task: i64,
+    ) -> Result<(Vec<String>, Vec<String>), ApiError> {
         if !(60..=7200).contains(&seconds) {
             return Err(unavailable());
         }
-        let mut ids = Vec::new();
-        match self.collect(seconds.cast_unsigned(), &mut ids).await {
-            Ok(links) => Ok((ids, links)),
-            Err(e) => {
-                self.revoke(&ids, false).await;
-                Err(e)
+        let mut log = db.acquire().await?;
+        let pending: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT FROM console_receive_orphans WHERE task=$1)")
+                .bind(task)
+                .fetch_one(&mut *log)
+                .await?;
+        if pending {
+            return Err(unavailable());
+        }
+        let mut batches = [Vec::new(), Vec::new()];
+        if let Ok(links) = self
+            .collect(seconds.cast_unsigned(), &mut batches, &mut log, task)
+            .await
+        {
+            let ids = batches.concat();
+            if matches!(self.live(&ids).await, Ok(true)) {
+                return Ok((ids, links));
             }
         }
+        for (pool, ids) in batches.iter().enumerate() {
+            for id in ids {
+                self.withdraw(pool, id, false).await;
+            }
+        }
+        Err(unavailable())
     }
 }

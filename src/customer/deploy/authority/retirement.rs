@@ -79,8 +79,14 @@ pub(super) async fn recover(db: &PgPool, task: i64) -> Result<(), ApiError> {
     let mut tx = db.begin().await?;
     let row = sqlx::query(LOCK).bind(task).fetch_one(&mut *tx).await?;
     let lease = Lease::read(&row)?;
+    let cleared = super::journal::drain(&mut tx, task, &lease).await?;
     if !row.try_get::<bool, _>("terminal")? || lease.ids.is_empty() {
-        return Ok(());
+        tx.commit().await?;
+        return if cleared {
+            Ok(())
+        } else {
+            Err(super::unavailable())
+        };
     }
     let done = lease.seeds.revoke(&lease.ids, false).await;
     sqlx::query(
@@ -95,7 +101,7 @@ pub(super) async fn recover(db: &PgPool, task: i64) -> Result<(), ApiError> {
         .event(&mut tx, task, if done { "recovered" } else { "pending" })
         .await?;
     tx.commit().await?;
-    if done {
+    if done && cleared {
         Ok(())
     } else {
         Err(super::unavailable())
@@ -103,6 +109,7 @@ pub(super) async fn recover(db: &PgPool, task: i64) -> Result<(), ApiError> {
 }
 
 pub(super) async fn step(db: &PgPool) -> Result<bool, ApiError> {
+    let cleaned = super::journal::step(db).await?;
     let mut tx = db.begin().await?;
     let next: Option<i64> = sqlx::query_scalar(
         "SELECT task FROM console_receive_assignments
@@ -113,7 +120,7 @@ pub(super) async fn step(db: &PgPool) -> Result<bool, ApiError> {
     .fetch_optional(&mut *tx)
     .await?;
     let Some(task) = next else {
-        return Ok(false);
+        return Ok(cleaned);
     };
     let row = sqlx::query(LOCK).bind(task).fetch_one(&mut *tx).await?;
     let lease = Lease::read(&row)?;

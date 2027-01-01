@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use source::Seeds;
 use sqlx::{postgres::PgRow, PgConnection, PgPool, Row};
+mod journal;
 pub(crate) mod retirement;
 mod source;
 #[cfg(test)]
@@ -29,6 +30,10 @@ CREATE TABLE IF NOT EXISTS console_receive_assignments (
 );
 CREATE TABLE IF NOT EXISTS console_receive_nonces (
  task BIGINT NOT NULL, nonce BYTEA NOT NULL, PRIMARY KEY(task,nonce)
+);
+CREATE TABLE IF NOT EXISTS console_receive_orphans (
+ task BIGINT NOT NULL, model BOOLEAN NOT NULL, ids TEXT[] NOT NULL,
+ retry_at TIMESTAMPTZ NOT NULL DEFAULT '-infinity', PRIMARY KEY(task,model)
 );
 CREATE TABLE IF NOT EXISTS console_receive_events (
  task BIGINT NOT NULL REFERENCES console_receive_assignments(task),
@@ -218,6 +223,7 @@ fn status(q: &Request, state: &str) -> Value {
 }
 
 async fn issue(
+    db: &PgPool,
     c: &mut PgConnection,
     q: &Request,
     lease: &mut Lease,
@@ -229,7 +235,8 @@ async fn issue(
     if seconds < 60 || lease.generation >= 32 {
         return Err(conflict());
     }
-    let (ids, links) = lease.seeds.issue(seconds).await?;
+    let (ids, links) = lease.seeds.issue(seconds, db, q.task).await?;
+    journal::accept(c, q.task).await?;
     let previous = (lease.generation > 0).then_some(lease.generation);
     lease.generation += 1;
     lease.until = start + (seconds - 5) * 1000;
@@ -282,6 +289,7 @@ async fn issue(
 }
 
 async fn change(
+    db: &PgPool,
     c: &mut PgConnection,
     row: &PgRow,
     q: &Request,
@@ -309,7 +317,8 @@ async fn change(
             "SELECT EXISTS(SELECT FROM console_receive_assignments prior
              JOIN console_local_tasks t ON prior.task=t.task
              WHERE t.account=$1 AND (t.snapshot::jsonb->>'device')=$2
-             AND prior.task<>$3 AND cardinality(prior.ids)>0)",
+             AND ((prior.task<>$3 AND cardinality(prior.ids)>0)
+               OR EXISTS(SELECT FROM console_receive_orphans j WHERE j.task=prior.task)))",
         )
         .bind(row.try_get::<&str, _>("account")?)
         .bind(row.try_get::<&str, _>("device")?)
@@ -319,7 +328,7 @@ async fn change(
         if pending {
             return Err(conflict());
         }
-        return issue(c, q, l, limit, row.try_get("receive_seconds")?).await;
+        return issue(db, c, q, l, limit, row.try_get("receive_seconds")?).await;
     }
     if q.generation == 0 || (action != "status" && q.generation != l.generation) {
         return Err(conflict());
@@ -347,7 +356,7 @@ async fn change(
             return Ok(json!({"status":status(q,"naturally_expired")}));
         }
 
-        return issue(c, q, l, limit, row.try_get("receive_seconds")?).await;
+        return issue(db, c, q, l, limit, row.try_get("receive_seconds")?).await;
     }
     if action == "activate" {
         let changed = sqlx::query(
@@ -432,7 +441,7 @@ pub(crate) async fn dispatch(
     let mut l = Lease::load(&row, &q)?;
     let prior_ids = l.ids.clone();
     let result = async {
-        let mut response = change(&mut tx, &row, &q, action, &mut l).await?;
+        let mut response = change(db, &mut tx, &row, &q, action, &mut l).await?;
         response["nonce"] = json!(q.nonce);
         response["server_time_ms"] = json!(now(&mut tx).await?);
         tx.commit().await?;
