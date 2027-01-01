@@ -210,6 +210,7 @@ async fn device_scope_three_resource_renewal_and_terminal_revoke() {
     limit(&state, &db, &k).await;
     changed_table(&state, &db, &k).await;
     races::check(&state, &db, &k).await;
+    interrupted(&state, &db, &k).await;
 }
 
 async fn publication(state: &crate::State, db: &PgPool, k: &Ed25519KeyPair) {
@@ -426,4 +427,52 @@ async fn wall_clock_expiry_hands_off_without_a_connected_receiver() {
     call(&state, &device, "revoke", &request).await.unwrap();
     assert_eq!(fixture::count(), 0);
     worker.abort();
+}
+
+async fn queued(db: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT COALESCE(sum(cardinality(ids)),0) FROM console_receive_orphans")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+async fn interrupted(state: &crate::State, db: &PgPool, device: &Ed25519KeyPair) {
+    use std::sync::atomic::Ordering;
+    let request = task(db, device, 23).await;
+    fixture::FAIL_AFTER_ARCHIVES.store(true, Ordering::SeqCst);
+    assert_eq!(
+        call(state, device, "authorize", &request).await.err(),
+        Some(unavailable())
+    );
+    assert_eq!(fixture::count(), 2);
+    assert_eq!(queued(db).await, 2);
+    let delivered: bool = sqlx::query_scalar(
+        "SELECT generation>0 OR cardinality(ids)>0 FROM console_receive_assignments WHERE task=$1",
+    )
+    .bind(request["task"].as_i64().unwrap())
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert!(!delivered);
+    assert!(!retirement::step(db).await.unwrap());
+    assert_eq!(queued(db).await, 2);
+    fixture::OFFLINE.store(false, Ordering::SeqCst);
+    let next = task(db, device, 24).await;
+    assert_eq!(
+        call(state, device, "authorize", &next).await.err(),
+        Some(conflict())
+    );
+    sqlx::query("UPDATE console_receive_orphans SET retry_at=clock_timestamp()")
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(retirement::step(db).await.unwrap());
+    assert_eq!(fixture::count(), 0);
+    assert_eq!(queued(db).await, 0);
+    call(state, device, "authorize", &next).await.unwrap();
+    assert_eq!(queued(db).await, 0);
+    assert!(!retirement::step(db).await.unwrap());
+    assert_eq!(fixture::count(), 3);
+    call(state, device, "revoke", &next).await.unwrap();
+    assert_eq!(fixture::count(), 0);
 }
