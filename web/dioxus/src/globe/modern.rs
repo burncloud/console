@@ -66,7 +66,10 @@ pub fn paint(frame: &Frame) -> Draw {
     )?;
     frame.tag()?;
     ctx.restore();
-    waves(frame, day)
+    if !frame.inset {
+        waves(frame, day)?;
+    }
+    Ok(())
 }
 
 fn planet(frame: &Frame, rnd: &mut impl FnMut() -> f64) -> Draw {

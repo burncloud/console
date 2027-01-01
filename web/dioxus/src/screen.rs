@@ -129,6 +129,9 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
     }}
 }
 fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
+    if !view.classic && matches!(region.code, "en" | "zh-cn") {
+        return api_home(st, region, view);
+    }
     let label = region.w;
     let n = view.account.model;
     let demo = cfg!(feature = "preview");
@@ -188,6 +191,106 @@ fn home(mut st: Signal<State>, region: Region, view: &State) -> Element {
      }
     }
 }
+fn api_home(st: Signal<State>, r: Region, view: &State) -> Element {
+    let zh = r.code == "zh-cn";
+    let label = |en, cn| crate::download::text(r, en, cn);
+    let to = |slug: &str| {
+        view.market.current().map_or_else(
+            || r.href(slug),
+            |offer| crate::market::link(r, slug, &offer.id),
+        )
+    };
+    rsx! {
+        section { class: "api-home",
+            div { class:"api-intro",
+                div { class:"api-copy",
+                    h1 {
+                        if zh {
+                            span { "一个 API，" } span { "调用多种模型" }
+                        } else {
+                            span { "One API for" } " " span { "multiple AI models" }
+                        }
+                    }
+                    p {
+                        span { {label("Compare input and output prices. ", "先比较输入和输出价格。")} }
+                        span { {label("Check usage and charges by request ID.", "调用后，用请求号核对用量与费用。")} }
+                    }
+                    div { class:"api-start",
+                        a { class:"api-primary", href:to("docs"), {label("Get started", "查看接入指南")} }
+                        a { href:to("pricing"), {label("Compare models and pricing", "比较模型与价格")} }
+                    }
+                    a { class:"link node-entry", href:r.href("node"),
+                        {label("Run locally on Windows with Node", "在 Windows 上本地运行？查看 Node")}
+                        span { "aria-hidden":"true", " →" }
+                    }
+                }
+                div { class:"api-globe",
+                    canvas { id:"world", "data-inset":"true", "data-origin":r.position,role:"img","aria-label":r.origin() }
+                    if !cfg!(target_arch = "wasm32") {
+                        script { src:"/globe.js" }
+                        div { class:"world-art",dangerous_inner_html:crate::globe::markup(r) }
+                    }
+                }
+            }
+            {home_offer(st,r,view)}
+            {providers(r,view)}
+        }
+    }
+}
+
+fn home_offer(mut st: Signal<State>, r: Region, view: &State) -> Element {
+    let w = r.w;
+    let model = view.market.current();
+    let demo = cfg!(feature = "preview");
+    let example = model.map_or_else(
+        || r.href("docs/chat"),
+        |offer| crate::market::link(r, "docs/chat", &offer.id),
+    );
+    let prompt = if view.market.error {
+        w.reload
+    } else if view.market.offers.is_none() {
+        crate::download::text(
+            r,
+            "Browse models and check availability.",
+            "查看可用模型和参考价。",
+        )
+    } else if view.market.offers.as_ref().is_some_and(Vec::is_empty) {
+        w.catalog_request
+    } else {
+        w.missing
+    };
+    rsx! {
+        div { class:"api-offer",
+            if model.is_some() || demo {
+                div { class:"api-picker",
+                    a { class:"link",href:r.href("models"),"{w.models} →" }
+                    if demo { {selector(st,r,view.account.model)} }
+                    else { {crate::market::select(st,r,view)} }
+                }
+                if let Some(offer) = model {
+                    div { class:"api-rates",
+                        small { "{w.rate}" }
+                        {crate::market::tariff(r,offer)}
+                    }
+                }
+                div { class:"api-tests",
+                    a { class:"link view-code",href:example, {icon("code","new-only")} "{w.view}" }
+                    button { class:"outline",onclick:move |_|run(&mut st.write(),r),
+                        span { id:"runtext", if demo { "{w.run}" } else { "{w.trial}" } }
+                    }
+                }
+            } else {
+                a { class:"link", href:r.href("models"), "{w.models} →" }
+                p { id:"catalog-status", role:"status", "{prompt}" }
+                if view.market.error {
+                    button { class:"outline", onclick:move |_|crate::market::load(st,String::new()), "{w.refresh}" }
+                }
+                a { class:"link view-code",href:example,"{w.view}" }
+            }
+        }
+    }
+}
+
 fn command_line(mut st: Signal<State>, region: Region, view: &State) -> Element {
     let label = region.w;
     let run_text = if cfg!(feature = "preview") {
@@ -399,6 +502,23 @@ fn gpu_total(inputs: &[String; 2]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_actions_precede_the_globe_and_need_no_catalog() {
+        for (locale, &r) in REGIONS.iter().enumerate() {
+            if !matches!(r.code, "en" | "zh-cn") {
+                continue;
+            }
+            let page = dioxus_ssr::render_element(rsx! { App {locale,route:String::new()} });
+            let copy = page.split_once("class=\"api-globe\"").unwrap().0;
+            for slug in ["docs", "pricing", "node"] {
+                assert!(copy.contains(&format!("href=\"{}\"", r.href(slug))));
+            }
+            if !cfg!(feature = "preview") {
+                assert!(!page.contains("id=\"runtext\""));
+            }
+        }
+    }
 
     #[component]
     fn Languages(locale: usize) -> Element {
