@@ -58,6 +58,44 @@ mod local {
             command
         }
 
+        fn client(&self, tool: &str) -> Command {
+            let (password, address) = self
+                .url
+                .strip_prefix("postgres://postgres:")
+                .unwrap()
+                .split_once("@127.0.0.1:")
+                .unwrap();
+            let mut command = Command::new(self.bin.join(tool));
+            command
+                .env("PGHOST", "127.0.0.1")
+                .env("PGPORT", address.strip_suffix("/postgres").unwrap())
+                .env("PGUSER", "postgres")
+                .env("PGPASSWORD", password)
+                .args(["-w", "-d", "postgres"]);
+            command
+        }
+
+        pub(super) fn restore(&self, schema: &str) -> super::Database {
+            let copy = Arc::new(Self::start().unwrap());
+            let backup = copy.dir.join("drill.dump");
+            checked(
+                self.client("pg_dump")
+                    .args(["-Fc", "-n", schema, "-f"])
+                    .arg(&backup),
+            )
+            .unwrap();
+            checked(
+                copy.client("pg_restore")
+                    .args(["--single-transaction", "--no-owner", "--no-privileges"])
+                    .arg(&backup),
+            )
+            .unwrap();
+            super::Database {
+                url: copy.url.clone(),
+                lease: Some(copy),
+            }
+        }
+
         fn start() -> io::Result<Self> {
             let bin = bin_dir();
             let dir = env::temp_dir().join(format!("burncloud-pg-{}", nonce()));
@@ -124,7 +162,7 @@ mod local {
         });
         super::Database {
             url: cluster.url.clone(),
-            _lease: Some(cluster),
+            lease: Some(cluster),
         }
     }
 }
@@ -132,7 +170,12 @@ mod local {
 pub(crate) struct Database {
     pub(crate) url: String,
     #[cfg(unix)]
-    _lease: Option<std::sync::Arc<local::Cluster>>,
+    lease: Option<std::sync::Arc<local::Cluster>>,
+}
+
+#[cfg(unix)]
+pub(crate) fn restore(db: &Database, schema: &str) -> Option<Database> {
+    db.lease.as_ref().map(|cluster| cluster.restore(schema))
 }
 
 pub(crate) fn acquire() -> Database {
@@ -144,7 +187,7 @@ pub(crate) fn acquire() -> Database {
         return Database {
             url,
             #[cfg(unix)]
-            _lease: None,
+            lease: None,
         };
     }
     #[cfg(unix)]

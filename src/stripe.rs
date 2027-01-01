@@ -594,7 +594,7 @@ impl Stripe {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_database;
     use axum::http::HeaderValue;
@@ -605,7 +605,7 @@ mod tests {
         sync::Mutex,
     };
 
-    fn signed(body: &[u8]) -> HeaderMap {
+    pub(crate) fn signed(body: &[u8]) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(
             "stripe-signature",
@@ -673,7 +673,7 @@ mod tests {
         (pool, database)
     }
 
-    async fn mock_relay() -> (u16, Arc<Mutex<Vec<Value>>>) {
+    pub(crate) async fn mock_relay() -> (u16, Arc<Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
@@ -704,7 +704,7 @@ mod tests {
         (port, seen)
     }
 
-    fn paid_event(id: &str, payment_id: &str, session_id: &str) -> Vec<u8> {
+    pub(crate) fn paid_event(id: &str, payment_id: &str, session_id: &str) -> Vec<u8> {
         json!({"id":id,"livemode":false,"type":"checkout.session.completed","data":{"object":{
             "object":"checkout.session","mode":"payment","livemode":false,"status":"complete","id":session_id,"payment_status":"paid","currency":"usd","amount_total":1050,"client_reference_id":"u_customer","metadata":{"account":"u_customer","payment_id":payment_id,"amount_nanos":"10500000000"}}}}).to_string().into_bytes()
     }

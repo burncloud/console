@@ -85,7 +85,7 @@ const FIXTURE: &str = "
         provisioned BOOLEAN NOT NULL DEFAULT TRUE);
     INSERT INTO console_accounts(account,username,operator_profile)
         VALUES('a','a','owner'), ('b','b','finance'), ('c','c','auditor');
-    CREATE TABLE balances(account TEXT,currency TEXT);
+    CREATE TABLE balances(account TEXT,currency TEXT,available bigint,held bigint,deposited bigint);
 ";
 
 async fn fixture() -> (State, String, crate::test_database::Database) {

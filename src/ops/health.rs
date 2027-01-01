@@ -30,7 +30,7 @@ impl Readiness {
 }
 
 const DB_BUDGET: Duration = Duration::from_secs(5);
-const SCHEMA: &str = "
+pub(crate) const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS console_health_history (
         id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         at BIGINT NOT NULL CHECK (at>=0),
@@ -43,6 +43,10 @@ const SCHEMA: &str = "
 ";
 const INSERT: &str = "
     WITH sample AS (SELECT floor(EXTRACT(epoch FROM statement_timestamp())*1000)::bigint as ms),
+    raised AS (INSERT INTO console_ops_alerts(source,opened_at)
+        SELECT 'dependencies',ms FROM sample WHERE NOT $5 ON CONFLICT DO NOTHING),
+    recovered AS (UPDATE console_ops_alerts SET closed_at=(SELECT ms FROM sample)
+        WHERE $5 AND source='dependencies' AND closed_at IS NULL),
     expired AS (DELETE FROM console_health_history WHERE at < (SELECT ms FROM sample)-604800000)
     INSERT INTO console_health_history(at,wallet,identity,relay,dependencies)
     SELECT ms,$1,$2,$3,$4::jsonb FROM sample";
@@ -85,6 +89,7 @@ pub(super) async fn observe(state: &State) -> serde_json::Value {
         .bind(identity)
         .bind(relay)
         .bind(dependencies.to_string())
+        .bind(wallet && identity && relay && ledger && catalog)
         .execute(&state.db);
     if !matches!(timeout(DB_BUDGET,write).await, Ok(Ok(result)) if result.rows_affected()==1) {
         eprintln!("Health sample was not persisted. The observation timeline has a gap.");
@@ -113,6 +118,9 @@ pub(crate) async fn start_monitor(state: &Arc<State>) -> Result<(), ApiError> {
     if !state.ops {
         return Err(ApiError::new(403, "forbidden"));
     }
+    sqlx::raw_sql(super::admission::SCHEMA)
+        .execute(&state.db)
+        .await?;
     sqlx::raw_sql(SCHEMA).execute(&state.db).await?;
     tokio::spawn(poll(Arc::downgrade(state)));
     Ok(())
@@ -219,6 +227,10 @@ mod tests {
     async fn seven_day_history_pages_in_reverse_id_order_and_prunes_expired_rows() {
         let (db, _database) = isolated_pool().await;
         let state = crate::test_state(db.clone(), true);
+        sqlx::raw_sql(crate::ops::admission::SCHEMA)
+            .execute(&db)
+            .await
+            .unwrap();
         sqlx::raw_sql(SCHEMA).execute(&db).await.unwrap();
         sqlx::raw_sql(
             "INSERT INTO console_health_history(at,wallet,identity,relay) VALUES
