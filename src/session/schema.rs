@@ -98,6 +98,10 @@ pub(crate) async fn migrate(state: &State, ops_password: &str) -> Result<(), Api
     sqlx::raw_sql(crate::customer::deploy::SCHEMA)
         .execute(&mut *tx)
         .await?;
+    #[cfg(target_os = "linux")]
+    sqlx::raw_sql(crate::customer::deploy::authority::SCHEMA)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO console_accounts(account,username,role,salt,password_digest,operator_profile,provisioned)
          VALUES ('ops_admin','admin','admin',$1,$2,'owner',true) ON CONFLICT (username) DO NOTHING",

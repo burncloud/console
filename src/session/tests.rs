@@ -50,7 +50,7 @@ fn credentials_are_unambiguous() {
 
 static HASH_FIXTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
-async fn isolated_pool() -> (
+pub(crate) async fn isolated_pool() -> (
     PgPool,
     String,
     tokio::sync::SemaphorePermit<'static>,

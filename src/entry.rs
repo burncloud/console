@@ -456,9 +456,37 @@ async fn stripe_webhook(state: &State, req: &Parts, body: Incoming) -> Reply {
         .map(|v| data(&v))
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) async fn resource(state: &State, req: &Parts, body: Body, action: &str) -> Reply {
+    check_host(req, &state.origin)?;
+    if state.ops
+        || req.method != "POST"
+        || req.uri.query().is_some()
+        || ["origin", "cookie", "authorization", "sec-fetch-site"]
+            .iter()
+            .any(|k| req.headers.contains_key(*k))
+        || single(&req.headers, "content-type")? != Some("application/json")
+    {
+        return Err(error(403, "receive_denied"));
+    }
+    let signature = single(&req.headers, "x-burncloud-device-signature")?
+        .ok_or_else(|| error(401, "device_required"))?;
+    let bytes = tokio::time::timeout(Duration::from_secs(5), to_bytes(body, 16 * 1024))
+        .await
+        .map_err(|_| error(408, "read_timeout"))?
+        .map_err(|_| error(413, "too_large"))?;
+    customer::deploy::authority::dispatch(&state.db, &state.origin, action, signature, &bytes)
+        .await
+        .map(|v| data(&v))
+}
+
 async fn route(state: &State, request: Request<Incoming>) -> Reply {
     let (req, body) = request.into_parts();
     let path = req.uri.path();
+    #[cfg(target_os = "linux")]
+    if let Some(action) = path.strip_prefix("/node/v1/resources/") {
+        return resource(state, &req, Body::new(body), action).await;
+    }
     if !state.ops && path.starts_with("/v1/") {
         check_host(&req, &state.origin)?;
         let endpoint = crate::inference::Endpoint::route(&req.method, path)
