@@ -393,7 +393,7 @@ const MARKET: &str = r#"
 }
 "#;
 
-const PRICING: &str = r#"
+const PRICING: &str = r"
 .pricing-page{max-width:1392px;line-height:1.5;overflow-wrap:anywhere}
 .pricing-page .heading{margin-block-end:1.1rem}
 .pricing-page .estimator{
@@ -476,7 +476,7 @@ const PRICING: &str = r#"
   .pricing-page .cost-rate bdi,.pricing-page .price-table td:not(:first-child) bdi{flex-basis:100%;text-align:start}
   .pricing-page .price-table tbody tr{gap:.6rem}
 }
-"#;
+";
 
 const WORKSPACE: &str = r#"
 /* Documentation, sign-in and consoles share the same reading rhythm. */

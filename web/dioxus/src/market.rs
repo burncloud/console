@@ -412,7 +412,9 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
         "每项请输入 0 到 1,000,000,000 之间的整数。",
     );
     let output = match (s.market.current(), input) {
-        (Some(offer), [Some(a), Some(b), Some(c)]) => offer.estimate([a, b, c]),
+        (Some(offer), [Some(uncached), Some(cached), Some(output)]) => {
+            offer.estimate([uncached, cached, output])
+        }
         _ => None,
     }
     .unwrap_or_else(|| "—".into());
