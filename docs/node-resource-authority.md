@@ -12,9 +12,17 @@ Linux Console 的客户 HTTPS 监听器提供以下 POST 操作。运营站和�
 
 ## 请求
 
-受信库存为已确认的 task 登记一条 `console_receive_assignments`。设备验证公钥为 Ed25519 原始 32 字节。epoch 与 deployment 为独立正整数。roots 和 nodes 按双包、模型的顺序分别指定已批准的 Linux resident 私有根目录及固定节点标识。审批默认关闭。设备公钥、来源及分配变更须撤销旧任务并重新确认。仅经受信设备通道交付任务和范围，禁止客户端登记自己的授权。
+受信库存必须在 D05 部署确认前填写 `console_local_offers`。默认 `receive_approved=false`，普通部署不产生接收授权。受信库存完成审批后才可置为 true。以下信息进入部署确认指纹，不向浏览器披露。
 
-固定签发服务 HTTPS origin 和受信证书，禁止重定向、缓存、记录请求或响应正文。使用 `application/json`，正文上限 16 KiB。禁止查询串、Cookie、浏览器来源头和云 API Key。单个 `x-burncloud-device-signature` 是 Ed25519 对以下 UTF-8 前缀紧接原始正文的签名，使用无填充 base64url。action 取路径末段，origin 包含 https:// 和非默认端口，无末尾斜杠。两个换行均为单字节 LF。
+- `receive_key` 是 Ed25519 原始 32 字节验证公钥。`assignment_epoch` 和 `deployment_generation` 为独立的正整数。同账户同设备的二元组按字典序递增。
+- `seed_roots` 和 `seed_nodes` 按双包、模型顺序分别指定已批准的两个 Linux resident 私有根目录和固定节点标识。此适配器仅访问同一非特权用户的本机 control.sock，目录权限 0700、套接字权限 0600。两个进程均使用现有 Legacy4MiB 直接来源。目录、来源和公钥均不可由 HTTP 请求指定。
+- `receive_seconds` 为 60 至 7200 的整数，默认 600。签发还受原部署有效期限制。剩余时间不足 72 秒时不再签发，长传必须预留足够的部署有效期。
+
+原账户会话确认快照时，在同一事务内生成 `console_receive_assignments`。变更已确认的库存、停用账户、撤除审批或确认更高代部署都会永久终止旧授权。旧授权回收未确认前，同账户同设备不能领新授权。重新启用账户不会恢复旧任务。仅经受信设备通道交付任务和范围，禁止客户端登记自己的授权。
+
+账户端仅可对自己的任务调用 revoke。使用现有同源客户会话、Origin 和 x-console-csrf，正文为只含 task 正整数的 JSON 对象，不附设备签名。成功返回 task 和 revoked=true。其他四个操作只接受设备签名。
+
+设备端固定签发服务 HTTPS origin 和受信证书，禁止重定向、缓存、记录请求或响应正文。使用 `application/json`，正文上限 16 KiB。禁止查询串、Cookie、浏览器来源头和云 API Key。单个 `x-burncloud-device-signature` 是 Ed25519 对以下 UTF-8 前缀紧接原始正文的签名，使用无填充 base64url。action 取路径末段，origin 包含 https:// 和非默认端口，无末尾斜杠。两个换行均为单字节 LF。
 
 ```text
 burncloud/node/v1/resources/{action}\n{origin}\n
@@ -33,7 +41,11 @@ resources 固定为同顺序三个对象。digest 在清单摘要前加 `sha256:
 
 ## 状态与交接
 
-成功响应含 nonce、server_time_ms、status。状态对象包含 binding、generation 和 status，取值为 active、naturally_expired、revoked。授权响应另含 grant，其字段为 binding、resources、receive_only、generation、previous、expires_at_ms、links。客户端在固定 TLS 通道中核实响应来源、nonce、精确绑定及清单，再用请求发出时的单调时间加剩余时长计算保守期限。最多 32 代，单代上限 7200 秒。当前源端最长 600 秒，提前 5 秒结束接收窗口，给三项回收确认预留时间。缺少任一回执都不续期。
+成功响应含 nonce、server_time_ms、status。状态对象包含 binding、generation 和 status，取值为 active、naturally_expired、revoked。授权响应另含 grant，其字段为 binding、resources、receive_only、generation、previous、expires_at_ms、links。客户端在固定 TLS 通道中核实响应来源、nonce、精确绑定及清单，再用请求发出时的单调时间加剩余时长计算保守期限。最多 32 代，单代上限 7200 秒。控制面提前 5 秒结束接收窗口，给三项回收确认预留时间。缺少任一有效回收回执都不续期。分片表摘要必须与第一代一致，旧能力不能重复使用。
+
+设备本地保守期限到达后立即停止传输，保留旧代观察通道。在 Node 的 15 秒等待上限内，先用新 nonce 轮询旧代的 status，收到已认证的 naturally_expired 后才调用 renew。若仍为 active，不能据此延长本地期限。收到新代时复核旧代状态，撤销优先。未通过签名、范围或代次检查的请求不能得到新授权。拒绝使用无效响应，禁止自动重试取票。
+
+后台空闲时每 250 毫秒检查待回收项。撤销先写入不可恢复的终止状态，再向源端收回全部授权。源端不可达时仍拒绝续期和激活，回收记录 pending，至少一秒后重试。此时在源端确认或其本地超时前，不能保证旧 bearer 已失效。数据库只存授权标识、绑定与能力摘要、分片表摘要及审计事件。审计按 task、generation、action 记录首次时间和授权截止时间。
 
 首次及换代的 links 只交给受保护的接收进程，勿写入 URL、日志、网页、数据库或诊断包。持续观察状态，换代时保留旧通道，按原清单重验缓存。状态丢失、撤销、错代或响应无法核实均终止。普通传输失败不触发续期。设备提交前还须持有有效状态并通过 Node 的同步本地检查。控制面不会写入设备文件，也不证明本地激活成功。
 

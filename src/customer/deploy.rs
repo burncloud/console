@@ -22,6 +22,14 @@ CREATE TABLE IF NOT EXISTS console_local_offers (
     license TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, revoked BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (account, intent)
 );
+ALTER TABLE console_local_offers
+ ADD COLUMN IF NOT EXISTS receive_key BYTEA,
+ ADD COLUMN IF NOT EXISTS assignment_epoch BIGINT,
+ ADD COLUMN IF NOT EXISTS deployment_generation BIGINT,
+ ADD COLUMN IF NOT EXISTS seed_roots TEXT[],
+ ADD COLUMN IF NOT EXISTS seed_nodes TEXT[],
+ ADD COLUMN IF NOT EXISTS receive_seconds BIGINT NOT NULL DEFAULT 600 CHECK(receive_seconds BETWEEN 60 AND 7200),
+ ADD COLUMN IF NOT EXISTS receive_approved BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS console_local_tasks (
     task BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     account TEXT NOT NULL, intent TEXT NOT NULL UNIQUE, snapshot TEXT NOT NULL,
@@ -71,7 +79,23 @@ fn snapshot(row: &sqlx::postgres::PgRow) -> Result<Option<(Value, String)>, ApiE
         }
         data[field] = json!(text);
     }
-    let bytes = json!([row.try_get::<&str, _>("account")?, data]).to_string();
+    let account = row.try_get::<&str, _>("account")?;
+    let bytes = if row.try_get::<bool, _>("receive_approved")? {
+        json!([
+            account,
+            data,
+            "receive/v1",
+            row.try_get::<Option<Vec<u8>>, _>("receive_key")?,
+            row.try_get::<Option<i64>, _>("assignment_epoch")?,
+            row.try_get::<Option<i64>, _>("deployment_generation")?,
+            row.try_get::<Option<Vec<String>>, _>("seed_roots")?,
+            row.try_get::<Option<Vec<String>>, _>("seed_nodes")?,
+            row.try_get::<i64, _>("receive_seconds")?
+        ])
+    } else {
+        json!([account, data])
+    }
+    .to_string();
     let hash =
         digest(&SHA256, bytes.as_bytes())
             .as_ref()

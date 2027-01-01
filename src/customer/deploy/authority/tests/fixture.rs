@@ -1,13 +1,15 @@
 use super::super::plan;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
 static GRANTS: Mutex<Vec<(usize, String, Instant)>> = Mutex::new(Vec::new());
+pub(super) static OTHER_INDEX: AtomicBool = AtomicBool::new(false);
+pub(super) static OFFLINE: AtomicBool = AtomicBool::new(false);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn clear() {
@@ -19,6 +21,9 @@ pub(super) fn count() -> usize {
 }
 
 pub(in super::super) fn socket(root: &str) -> Result<UnixStream, crate::ApiError> {
+    if OFFLINE.load(Ordering::Relaxed) {
+        return Err(super::super::unavailable());
+    }
     let pool = ["fixture:0", "fixture:1"]
         .iter()
         .position(|v| *v == root)
@@ -76,8 +81,13 @@ fn respond(pool: usize, request: &Value) -> Value {
             for i in if pool == 0 { 0..2 } else { 2..3 } {
                 let n = NEXT.fetch_add(1, Ordering::Relaxed);
                 let (_, size, hash) = plan::FILES[i];
+                let index = if OTHER_INDEX.load(Ordering::Relaxed) {
+                    i + 4
+                } else {
+                    i
+                };
                 let data = json!({"addr":{"id":node,"addrs":[{"Ip":"127.0.0.1:12345"}]},"cap":format!("{n:064x}"),
-                    "content":{"digest":format!("sha256:{hash}"),"size":size,"index":format!("sha256:{i:064x}")}});
+                    "content":{"digest":format!("sha256:{hash}"),"size":size,"index":format!("sha256:{index:064x}")}});
                 let encoded = URL_SAFE_NO_PAD.encode(data.to_string());
                 links.push(format!("burncloud1_{encoded}"));
                 let id = format!("{n:032x}");
