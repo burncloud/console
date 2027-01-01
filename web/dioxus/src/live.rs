@@ -704,32 +704,153 @@ fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
     let label = r.w;
     let page = state.api.key_page();
     let disabled = state.waiting || state.revealed.is_some();
+    let empty = state.api.keys().is_empty() && state.error.is_none() && !disabled;
     rsx! {
-        div{class:"table-head",h2{"{label.keys}"}
-           button{class:"primary",disabled:disabled||state.identity.blocked(),onclick:move |_|session.write().pending=Some(Change::Create),"{label.create_key}"}
+      style{dangerous_inner_html:KEYS}
+      section{class:"key-manager","aria-labelledby":"key-title",
+        div{class:"table-head key-heading",
+           h2{id:"key-title","{label.keys}"}
+           button{id:"issue-key",class:"primary",disabled:disabled||state.identity.blocked(),onclick:move |_|session.write().pending=Some(Change::Create),"{label.create_key}"}
+        }
+        if matches!(state.pending,Some(Change::Create)){
+            {key_confirmation(session,r,state,Change::Create)}
         }
         {identity::recovery(session,r,state)}
         if let Some(key)=state.revealed.as_deref(){
-            div{class:"prompt",p{"{label.hide_hint}"}code{dir:"ltr","{key}"}
-             button{class:"outline",onclick:move |_|session.write().revealed=None,"{label.close}"}}
+            div{class:"prompt",id:"key-once",
+                p{"{label.hide_hint}"}
+                code{dir:"ltr","{key}"}
+                div{class:"actions",
+                    SecretCopy{session,caption:label.copy,copied:label.copied,
+                        manual:crate::download::text(r,"Select the key above and copy it manually.","请选中上方密钥并手动复制。")}
+                    button{id:"hide-key",class:"outline",onclick:move |_|session.write().revealed=None,"{label.close}"}
+                }
+            }
+        }
+        if empty && !state.identity.blocked() && page==0 && state.pending.is_none(){
+            div{class:"key-empty",
+                p{{crate::download::text(r,"Create your first key to call the API from your application.","创建第一把密钥，即可在应用中调用 API。")}}
+                a{class:"link",href:r.href("docs/auth"),"{label.docs} →"}
+            }
         }
         for (i,info) in state.api.keys().iter().enumerate(){
            div{class:"table-head key-actions",
-             details{summary{bdi{"{info.prefix}… · "{match info.status.as_str(){"active"=>label.enabled,"disabled"=>label.disabled,"revoked"=>label.revoked,_=>&info.status}}}}code{dir:"ltr",style:"overflow-wrap:anywhere","{info.key_id}"}p{{usage::timestamp(info.created_at)}}}
+             details{
+                summary{
+                    bdi{dir:"ltr","{info.prefix}…"}
+                    span{class:"key-state","data-active":(info.status=="active").to_string(),
+                        {match info.status.as_str(){"active"=>label.enabled,"disabled"=>label.disabled,"revoked"=>label.revoked,_=>&info.status}}
+                    }
+                    bdi{class:"key-created",dir:"ltr",{usage::timestamp(info.created_at)}}
+                }
+                code{dir:"ltr","{info.key_id}"}
+             }
              if info.status=="active"{
-               for (disable,title) in [(true,label.disable),(false,label.revoke)]{
-                 button{class:"link",disabled,onclick:move |_|{
-                    let mut data=session.write();
-                    data.pending=Some(Change::Key(i,disable));data.prefix.clear();
-                 },"{title}"}
+               div{class:"key-buttons",
+                 for (disable,title) in [(true,label.disable),(false,label.revoke)]{
+                   button{class:if disable{"link key-disable"}else{"link key-revoke"},disabled,
+                    "aria-label":format!("{title} · {}",info.prefix),onclick:move |_|{
+                      let mut data=session.write();
+                      data.pending=Some(Change::Key(i,disable));data.prefix.clear();
+                    },"{title}"}
+                 }
                }
              }
            }
+           if let Some(Change::Key(row,disable))=state.pending{
+               if row==i{{key_confirmation(session,r,state,Change::Key(row,disable))}}
+           }
         }
         div{class:"actions",dir:"ltr",
-          if page>0{button{class:"outline",disabled,onclick:move |_|start(session,r,vec![Action::Keys(page-1)],None),"←"}}
-          if state.api.more_keys(){button{class:"outline",disabled,onclick:move |_|start(session,r,vec![Action::Keys(page.saturating_add(1))],None),"→"}}
+          if page>0{button{class:"outline","aria-label":label.previous,disabled,onclick:move |_|start(session,r,vec![Action::Keys(page-1)],None),"←"}}
+          if state.api.more_keys(){button{class:"outline","aria-label":label.next,disabled,onclick:move |_|start(session,r,vec![Action::Keys(page.saturating_add(1))],None),"→"}}
         }
+      }
+    }
+}
+
+const KEYS: &str = r"
+.key-manager{min-width:0;overflow-wrap:anywhere}
+.key-manager :is(summary,button){min-height:44px;min-width:44px;white-space:normal;overflow-wrap:anywhere}
+.key-manager .key-heading,.key-manager .key-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem}
+.key-manager .key-heading{justify-content:space-between;margin-bottom:1rem}
+.key-manager .key-heading h2,.key-manager .prompt h3{margin:0}
+.key-manager .prompt{margin-block:.6rem 1rem;padding:1rem}
+.key-manager .prompt p{margin:.5rem 0;line-height:1.6}
+.key-manager .prompt code,.key-manager .key-actions code{
+  display:block;width:100%;max-width:100%;overflow-wrap:anywhere;white-space:normal;
+  font:400 .94rem/1.65 var(--mono);user-select:all;padding-block:.45rem;color:var(--text)
+}
+.key-manager .prompt input{display:block;width:min(100%,18rem);min-height:46px;font-size:1rem;margin-top:.35rem}
+.key-manager .prompt .actions{gap:.6rem;margin-block:.85rem 0;flex-wrap:wrap}
+.key-manager .key-empty{padding-block:1.5rem;border-block:1px solid var(--line);line-height:1.6}
+.key-manager .key-empty p{margin:0;color:var(--body)}
+.key-manager .key-empty .link{display:inline-flex;align-items:center;min-height:44px}
+.key-manager .key-actions summary{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem}
+.key-manager .key-actions summary:before{content:'›';font:1.25rem/1 var(--mono)}
+.key-manager .key-actions details[open] summary:before{transform:rotate(90deg)}
+.key-manager .key-actions summary bdi{font:600 .98rem/1.5 var(--mono);letter-spacing:.02em}
+.key-manager .key-state{font-size:.9rem;color:var(--soft)}
+.key-manager .key-state[data-active=true]{color:var(--hi)}
+.key-manager .key-created{font-size:.875rem;color:var(--soft);font-variant-numeric:tabular-nums}
+.key-manager .key-actions .key-buttons{gap:8px}
+.key-manager .key-buttons button{padding-inline:.8rem}
+.key-manager #key-confirm[data-destructive=true]{border-inline-start-color:var(--key-alert)}
+.key-manager #key-confirm[data-destructive=true] .key-confirm-submit{
+  background:var(--key-alert);border:1px solid var(--key-alert);color:var(--ink);text-shadow:none
+}
+.key-manager{--key-alert:var(--hi)}
+:root[data-edition=modern] .key-manager{--key-alert:#ffb4a8}
+:root[data-edition=modern][data-color=day] .key-manager{--key-alert:#a72b20}
+.page .dash .key-manager .key-buttons .key-revoke{color:var(--key-alert)}
+.key-manager #key-feedback{display:block;color:var(--hi);line-height:1.55;margin-block:.5rem}
+.key-manager #key-feedback:empty{display:none}
+@media(max-width:840px){
+  .page .dash .key-manager .key-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;padding-block:.75rem}
+  .key-manager .key-created{flex-basis:100%;padding-inline-start:1.5rem}
+  .key-manager .key-buttons button,.key-manager .prompt .actions button{flex:1 1 5rem}
+}
+@media(max-width:440px){
+  .key-manager .key-heading{align-items:stretch;flex-direction:column}
+  .key-manager .prompt{padding:.85rem}
+}
+";
+
+#[component]
+fn SecretCopy(
+    session: Signal<Session>,
+    caption: &'static str,
+    copied: &'static str,
+    manual: &'static str,
+) -> Element {
+    let mut feedback = use_signal(|| "");
+    let copy = move |_: MouseEvent| {
+        feedback.set("");
+        #[cfg(target_arch = "wasm32")]
+        if let Some(write) = web_sys::window().and_then(|window| {
+            let clipboard = window.navigator().clipboard();
+            if clipboard.is_null() || clipboard.is_undefined() {
+                return None;
+            }
+            session
+                .read()
+                .revealed
+                .as_deref()
+                .map(|key| clipboard.write_text(key))
+        }) {
+            spawn(async move {
+                let ok = wasm_bindgen_futures::JsFuture::from(write).await.is_ok();
+                feedback.set(if ok { copied } else { manual });
+            });
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = (session, copied);
+        feedback.set(manual);
+    };
+    rsx! {
+        button{id:"copy-key",class:"primary",onclick:copy,"{caption}"}
+        span{id:"key-feedback",role:"status","{feedback}"}
     }
 }
 fn confirm(session: Signal<Session>, r: Region, change: Change) {
@@ -752,33 +873,82 @@ fn confirm(session: Signal<Session>, r: Region, change: Change) {
     };
     start(session, r, actions, None);
 }
-fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+fn key_confirmation(
+    mut session: Signal<Session>,
+    r: Region,
+    state: &Session,
+    change: Change,
+) -> Element {
     let label = r.w;
-    let Some(change) = state.pending else {
-        return rsx! {};
-    };
-    let (text, prefix) = match change {
-        Change::Create => (label.create_key, None),
-        Change::Prefer(policy) => (r.plan(index(policy)), None),
+    let (title, prefix, description) = match change {
+        Change::Create => (
+            label.create_key,
+            None,
+            crate::download::text(
+                r,
+                "The full key is shown only once. Save it in a secure place.",
+                "完整密钥只显示一次。创建后请立即妥善保存。",
+            ),
+        ),
         Change::Key(i, disable) => {
             let Some(key) = state.api.keys().get(i) else {
                 return rsx! {};
             };
+            let message = if disable {
+                crate::download::text(
+                    r,
+                    "Applications using this key will lose access. Enter the prefix to disable it.",
+                    "使用此密钥的应用将无法继续调用。输入下方前缀以禁用密钥。",
+                )
+            } else {
+                crate::download::text(
+                    r,
+                    "This key will stop working permanently. Enter the prefix to revoke it.",
+                    "撤销后，密钥将永久失效。输入下方前缀以撤销密钥。",
+                )
+            };
             (
                 if disable { label.disable } else { label.revoke },
                 Some(&key.prefix),
+                message,
             )
         }
+        Change::Prefer(_) => return rsx! {},
     };
     let disabled = state.waiting || prefix.is_some_and(|p| p != &state.prefix);
     rsx! {
-      div{class:"prompt",
-        h2{if matches!(change,Change::Prefer(_)){"{label.priority} · "}"{text}"}
+      div{class:"prompt",id:"key-confirm","data-destructive":prefix.is_some().to_string(),role:"group","aria-labelledby":"confirm-title",
+        h3{id:"confirm-title","{title}"}
+        p{id:"confirm-help","{description}"}
         if let Some(value)=prefix{
-           label{dir:"ltr","{value} → " input{value:"{state.prefix}",maxlength:8,autocomplete:"off",oninput:move |evt|session.write().prefix=evt.value()}}
+           label{bdi{dir:"ltr","{value}"}
+               input{id:"key-prefix",dir:"ltr","aria-describedby":"confirm-help",autofocus:true,
+                 value:"{state.prefix}",maxlength:8,autocomplete:"off",spellcheck:false,
+                 oninput:move |evt|session.write().prefix=evt.value()}
+           }
         }
         div{class:"actions",
-         button{class:"primary",disabled,onclick:move |_|confirm(session,r,change),"{label.confirm}"}
+         button{class:"primary key-confirm-submit",disabled,onclick:move |_|confirm(session,r,change),"{label.confirm}"}
+         button{class:"outline",onclick:move |_|{
+            let mut data=session.write();
+            data.pending=None;
+            data.prefix.clear();
+         },"{label.close}"}
+        }
+      }
+    }
+}
+
+fn confirmation(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
+    let label = r.w;
+    let Some(Change::Prefer(policy)) = state.pending else {
+        return rsx! {};
+    };
+    rsx! {
+      div{class:"prompt",
+        h2{"{label.priority} · "{r.plan(index(policy))}}
+        div{class:"actions",
+         button{class:"primary",disabled:state.waiting,onclick:move |_|confirm(session,r,Change::Prefer(policy)),"{label.confirm}"}
          button{class:"outline",onclick:move |_|session.write().pending=None,"{label.close}"}
         }
       }
@@ -878,6 +1048,75 @@ mod tests {
         assert!(profile.contains(REGIONS[0].w.priority));
         assert_eq!(profile.matches("aria-pressed=").count(), 3);
     }
+    #[test]
+    fn key_reveal_is_separate_from_public_identifiers() {
+        #[component]
+        fn KeyPreview(locale: usize, reveal: bool) -> Element {
+            let session = use_signal(|| Session {
+                revealed: reveal.then(|| "synthetic-one-time-value".to_owned()),
+                ..Session::default()
+            });
+            let state = session.read();
+            keys(session, REGIONS[locale], &state)
+        }
+        for locale in [0, 1] {
+            let hidden = dioxus_ssr::render_element(rsx! { KeyPreview { locale, reveal: false } });
+            assert!(hidden.contains("class=\"key-empty\""));
+            assert!(!hidden.contains("id=\"copy-key\""));
+            assert!(!hidden.contains("synthetic-one-time-value"));
+            let visible = dioxus_ssr::render_element(rsx! { KeyPreview { locale, reveal: true } });
+            assert!(visible.contains(REGIONS[locale].w.hide_hint));
+            assert!(visible.contains("id=\"copy-key\""));
+            assert!(visible.contains("id=\"hide-key\""));
+            assert_eq!(visible.matches("synthetic-one-time-value").count(), 1);
+        }
+    }
+
+    #[test]
+    fn revoke_requires_the_matching_public_prefix() {
+        #[component]
+        fn RevokePreview(prefix: String) -> Element {
+            let session = use_signal(|| {
+                let mut api = Client::default();
+                api.request(Action::Session).unwrap();
+                let customer = serde_json::json!({
+                    "role":"customer","username":"abc",
+                    "account":"u_12345678abcdef0012345678abcdef00","csrf":"X".repeat(43)
+                });
+                api.receive(200, &customer.to_string()).unwrap();
+                api.request(Action::Keys(0)).unwrap();
+                let metadata = serde_json::json!({
+                    "keys":[{"key_id":"12345678abcdef0012345678abcdef00",
+                        "prefix":"12345678","status":"active","created_at":1}],
+                    "has_next":false
+                });
+                api.receive(200, &metadata.to_string()).unwrap();
+                Session {
+                    api,
+                    prefix,
+                    pending: Some(Change::Key(0, false)),
+                    ..Session::default()
+                }
+            });
+            let state = session.read();
+            keys(session, REGIONS[1], &state)
+        }
+        for (prefix, blocked) in [("", true), ("12345679", true), ("12345678", false)] {
+            let html =
+                dioxus_ssr::render_element(rsx! { RevokePreview { prefix: prefix.to_string() } });
+            assert!(html.contains("密钥将永久失效"));
+            assert_eq!(html.matches("id=\"key-confirm\"").count(), 1);
+            let submit = html
+                .split_once("class=\"primary key-confirm-submit\"")
+                .unwrap()
+                .1
+                .split_once('>')
+                .unwrap()
+                .0;
+            assert_eq!(submit.contains("disabled"), blocked);
+        }
+    }
+
     #[test]
     fn display_negative_balance_without_rounding() {
         assert_eq!(signed(-1), "−$0.000000001");
