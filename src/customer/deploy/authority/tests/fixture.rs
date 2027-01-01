@@ -32,7 +32,9 @@ pub(in super::super) fn socket(root: &str) -> Result<UnixStream, crate::ApiError
     tokio::spawn(async move {
         let mut body = Vec::new();
         server.read_to_end(&mut body).await.unwrap();
-        let reply = respond(pool, &serde_json::from_slice(&body).unwrap());
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        super::races::pause(&request["action"]).await;
+        let reply = respond(pool, &request);
         let bytes = serde_json::to_vec(&reply).unwrap();
         server.write_all(&bytes).await.unwrap();
         server.shutdown().await.unwrap();
