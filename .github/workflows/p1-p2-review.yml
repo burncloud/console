@@ -11,24 +11,6 @@ env:
   CARGO_TERM_COLOR: never
   CARGO_BUILD_JOBS: 3
 jobs:
-  chrome:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    steps:
-      - name: Prepare matching Debian headless Chrome for offline visual checks
-        run: |
-          docker run --rm -v "$PWD:/export" debian:trixie-slim sh -ec '
-            apt-get update -qq
-            cd /tmp
-            apt-get download chromium-headless-shell chromium-common
-            for pkg in *.deb; do dpkg-deb -x "$pkg" unpack; done
-            tar -C unpack/usr/lib -cf /export/chrome.tar chromium
-          '
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: offline-headless
-          path: chrome.tar
-          retention-days: 1
   view:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
@@ -42,7 +24,7 @@ jobs:
           rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/site" e1630bd873684ebff96e2acde12f6c744330ecef
-          for head in ff55491651a8d82650bcec62a5d5575a2e836c95 bcda3da7709937d865f334427388ef3d5a164ff6 84bd8afb7a30616fd6896a8875876dddbc7ff5b9 fd2684e8e6705da5e1d4dcfcdf2b1f84aef165db 9d8bd1383e45dd4b486bd13a7b4c6dcb2f502934 840fea007f81da113560126a7b2b96972b74f928 12e13bf645363266944e81401c16ec76b0f4a5a2 695af39a96d22991718188d0f3bc17e3f2fa7727; do
+          for head in ff55491651a8d82650bcec62a5d5575a2e836c95 bcda3da7709937d865f334427388ef3d5a164ff6 84bd8afb7a30616fd6896a8875876dddbc7ff5b9 fd2684e8e6705da5e1d4dcfcdf2b1f84aef165db 9d8bd1383e45dd4b486bd13a7b4c6dcb2f502934 840fea007f81da113560126a7b2b96972b74f928 12e13bf645363266944e81401c16ec76b0f4a5a2 ae2474095450c51c041869dfda096f2908e061c7; do
             git diff --binary e1630bd873684ebff96e2acde12f6c744330ecef "$head" | git -C "$RUNNER_TEMP/site" apply --3way
           done
           git -C "$RUNNER_TEMP/site" diff --cached --check
