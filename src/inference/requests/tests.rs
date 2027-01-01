@@ -4,7 +4,7 @@ use axum::body::{to_bytes, Bytes};
 use serde_json::Value;
 
 pub(in crate::inference) async fn schema(db: &PgPool) {
-    sqlx::raw_sql("CREATE TEMP TABLE holds(account text,request text,state text,primary key(account,request));
+    sqlx::raw_sql("CREATE TEMP TABLE holds(account text,request text,state text,created_at bigint,primary key(account,request));
         CREATE TEMP TABLE relay_console_usage(account text, request text,primary key(account,request));
         SET search_path TO pg_temp;").execute(db).await.unwrap();
     sqlx::raw_sql(SCHEMA).execute(db).await.unwrap();
@@ -66,7 +66,7 @@ async fn concurrent_claims_and_fresh_database_connections_preserve_a_single_admi
         .await
         .unwrap();
     sqlx::raw_sql(
-        "CREATE TABLE holds(account text, request text, state text,primary key(account,request));
+        "CREATE TABLE holds(account text, request text, state text,created_at bigint,primary key(account,request));
         CREATE TABLE relay_console_usage(account text, request text,primary key(account,request));",
     )
     .execute(&db)
@@ -216,6 +216,9 @@ async fn disconnected_relay_never_causes_an_automatic_retry() {
     assert_eq!(reply.status(), 502);
     let id = request_id("a", Some("opaque")).unwrap();
     assert_eq!(reply.headers()["x-request-id"], id);
+    let first = json_body(reply).await;
+    assert_eq!(first["review_overdue"], false);
+    assert!(first["review_deadline_unix_ms"].as_i64().unwrap() > 0);
     drop(state);
     let fresh = crate::test_state(db, false);
     let retry = api(&fresh, Endpoint::Chat, Some(&bearer), Some("opaque"), body)
@@ -226,6 +229,10 @@ async fn disconnected_relay_never_causes_an_automatic_retry() {
     let record = json_body(retry).await;
     assert_eq!(record["status"], "pending_review");
     assert_eq!(record["error"]["code"], "request_already_submitted");
+    assert_eq!(
+        record["review_deadline_unix_ms"],
+        first["review_deadline_unix_ms"]
+    );
     let lookup = api(
         &fresh,
         Endpoint::Status(&id),
@@ -423,4 +430,50 @@ async fn gateway_rejection_is_queryable_and_replay_cannot_call_the_gateway() {
     .await
     .unwrap();
     assert_eq!(json_body(lookup).await["status"], "rejected");
+}
+
+#[tokio::test]
+async fn a_review_window_never_restarts_or_changes_the_billing_outcome() {
+    let database = crate::test_database::acquire();
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database.url)
+        .await
+        .unwrap();
+    schema(&db).await;
+    let id = request_id("customer", Some("review")).unwrap();
+    assert!(claim(&db, "customer", &id, b"body")
+        .await
+        .unwrap()
+        .is_none());
+    sqlx::query("UPDATE console_chat_submissions SET submitted_at=to_timestamp(1000.555)")
+        .execute(&db)
+        .await
+        .unwrap();
+    let old = json_body(status(&db, "customer", &id).await.unwrap()).await;
+    assert_eq!(old["review_deadline_unix_ms"], 87_400_555);
+    assert_eq!(old["review_overdue"], true);
+    assert_eq!(old["status"], "pending_review");
+    sqlx::query(
+        "INSERT INTO holds VALUES('customer',$1,'open',1000556),('other',$1,'open',1000554)",
+    )
+    .bind(&id)
+    .execute(&db)
+    .await
+    .unwrap();
+    for (account, deadline) in [("customer", 87_400_555), ("other", 87_400_554)] {
+        let saved = json_body(status(&db, account, &id).await.unwrap()).await;
+        assert_eq!(saved["review_deadline_unix_ms"], deadline);
+        let again = json_body(claim(&db, account, &id, b"body").await.unwrap().unwrap()).await;
+        assert_eq!(again["review_deadline_unix_ms"], deadline);
+        assert_eq!(again["status"], "pending_review");
+    }
+    sqlx::query("UPDATE holds SET state='released' WHERE account='customer'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let closed = json_body(status(&db, "customer", &id).await.unwrap()).await;
+    assert_eq!(closed["status"], "released");
+    assert!(closed.get("review_deadline_unix_ms").is_none());
+    assert!(closed.get("review_overdue").is_none());
 }

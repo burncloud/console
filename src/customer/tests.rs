@@ -236,7 +236,7 @@ async fn only_valid_effective_selling_prices_for_listed_channels_are_public() {
         json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62"}]})
     );
     assert_eq!(
-        prices(&db, Some("alice")).await.expect("prices"),
+        prices(&db, "alice", &db).await.expect("prices"),
         json!({"prices":[{
             "model":"m","channel":"a","input":"51","cached_input":"51","output":"62",
             "effective_at":2,"cached_fallback":true
@@ -261,26 +261,105 @@ async fn only_valid_effective_selling_prices_for_listed_channels_are_public() {
         .execute(&db)
         .await
         .unwrap();
-    let public = public_catalog(&db).await.unwrap();
-    assert_eq!(site_catalog(&db, Some("alice")).await.unwrap(), public);
-    assert_eq!(
-        site_catalog(&db, Some("bob")).await.unwrap()["prices"],
-        json!([])
-    );
-    assert_eq!(
-        public,
-        json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62","processing_region":"sg"}]})
-    );
-    assert_eq!(
-        prices(&db, Some("alice")).await.unwrap()["prices"][0]["channel"],
-        "a"
-    );
-    assert_eq!(prices(&db, Some("bob")).await.unwrap()["prices"], json!([]));
+    let (identity, _identity_db) = isolated_pool().await;
+    assert_eq!(public_catalog(&db).await.unwrap()["prices"], json!([]));
+    check_personal(&db, &identity, "alice", false).await;
+    sqlx::query("CREATE TEMP TABLE relay_prepaid_limits(account text, scope_key text, PRIMARY KEY(account,scope_key))")
+        .execute(&db).await.unwrap();
+    check_policies(&db, &identity).await;
     sqlx::query("UPDATE relay_local_grants SET revoked=true")
         .execute(&db)
         .await
         .unwrap();
     assert_eq!(public_catalog(&db).await.unwrap()["prices"], json!([]));
+}
+
+async fn check_personal(db: &sqlx::PgPool, identity: &sqlx::PgPool, account: &str, visible: bool) {
+    let list = site_catalog(db, Some((account, identity))).await.unwrap();
+    let price = prices(db, account, identity).await.unwrap();
+    if visible {
+        assert_eq!(
+            list,
+            json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62","processing_region":"sg"}]})
+        );
+        assert_eq!(
+            price,
+            json!({"prices":[{"model":"m","channel":"a","input":"51","cached_input":"51","output":"62",
+            "effective_at":2,"cached_fallback":true}]})
+        );
+    } else {
+        assert_eq!(list, json!({"prices":[]}));
+        assert_eq!(price, json!({"prices":[]}));
+    }
+}
+
+async fn check_policies(db: &sqlx::PgPool, identity: &sqlx::PgPool) {
+    let public = public_catalog(db).await.unwrap();
+    assert_eq!(
+        public,
+        json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62","processing_region":"sg"}]})
+    );
+    check_personal(db, identity, "alice", false).await;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE api_keys(account text,key_id text PRIMARY KEY,status text);
+        INSERT INTO api_keys VALUES ('alice','personal','active'),('alice','second','disabled'),
+            ('bob','other','active');",
+    )
+    .execute(identity)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO relay_prepaid_limits VALUES ('alice',''),('bob',''),('bob','*')")
+        .execute(db)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", false).await;
+    check_personal(db, identity, "bob", false).await;
+    sqlx::query("INSERT INTO relay_prepaid_limits VALUES ('alice','other'),('alice','second')")
+        .execute(db)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", false).await;
+    sqlx::query("INSERT INTO relay_prepaid_limits VALUES ('alice','personal')")
+        .execute(db)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", true).await;
+    sqlx::query("UPDATE api_keys SET status='revoked' WHERE key_id='personal'")
+        .execute(identity)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", false).await;
+    sqlx::query("UPDATE api_keys SET status='active' WHERE key_id='second'")
+        .execute(identity)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", true).await;
+    sqlx::query("UPDATE api_keys SET status='disabled' WHERE key_id='second'")
+        .execute(identity)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", false).await;
+    sqlx::query("INSERT INTO relay_prepaid_limits VALUES ('alice','*')")
+        .execute(db)
+        .await
+        .unwrap();
+    check_personal(db, identity, "alice", true).await;
+    sqlx::query("UPDATE relay_prepaid_limits SET scope_key='expired' WHERE account='alice' AND scope_key=''")
+        .execute(db).await.unwrap();
+    check_personal(db, identity, "alice", false).await;
+    assert_eq!(public_catalog(db).await.unwrap(), public);
+    sqlx::raw_sql("INSERT INTO catalog VALUES ('ordinary','standard','listed');
+        INSERT INTO selling_price_versions VALUES ('ordinary','standard',10,1,20,1,'USD','USD','USD');")
+        .execute(db).await.unwrap();
+    let ordinary = site_catalog(db, Some(("alice", identity))).await.unwrap();
+    assert_eq!(
+        ordinary,
+        json!({"prices":[{"model":"ordinary","input":"10","cached_input":"1","output":"20"}]})
+    );
+    sqlx::query("UPDATE catalog SET status='delisted' WHERE model='ordinary'")
+        .execute(db)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

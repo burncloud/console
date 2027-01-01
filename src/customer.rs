@@ -65,7 +65,7 @@ pub(crate) async fn dispatch(
         ("GET", "/payments") => crate::stripe::status(state, account, query).await,
         ("GET", "/usage") => statement::usage(&state.db, account, query).await,
         ("GET", "/ledger") => statement::ledger(&state.db, account, query).await,
-        ("GET", "/prices") => prices(&state.db, Some(account)).await,
+        ("GET", "/prices") => prices(&state.db, account, &state.identity).await,
         ("GET", "/keys") => list_keys(&state.identity, account, query).await,
         ("POST", "/keys") => {
             parse::<Empty>(body)?;
@@ -183,8 +183,11 @@ pub(super) async fn public_catalog(db: &sqlx::PgPool) -> ApiResult {
     site_catalog(db, None).await
 }
 
-pub(super) async fn site_catalog(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
-    let value = quotes(db, account, true).await?;
+pub(super) async fn site_catalog(
+    db: &sqlx::PgPool,
+    customer: Option<(&str, &sqlx::PgPool)>,
+) -> ApiResult {
+    let value = quotes(db, customer, true).await?;
     let mut rows = Vec::new();
     for row in value["prices"].as_array().ok_or_else(invalid)? {
         let mut public = json!({"model":row["model"],"input":row["input"],"cached_input":row["cached_input"],"output":row["output"]});
@@ -196,18 +199,60 @@ pub(super) async fn site_catalog(db: &sqlx::PgPool, account: Option<&str>) -> Ap
     Ok(json!({"prices":rows}))
 }
 
-async fn prices(db: &sqlx::PgPool, account: Option<&str>) -> ApiResult {
-    quotes(db, account, false).await
+async fn prices(db: &sqlx::PgPool, account: &str, identity: &sqlx::PgPool) -> ApiResult {
+    quotes(db, Some((account, identity)), false).await
 }
 
-async fn quotes(db: &sqlx::PgPool, account: Option<&str>, show_region: bool) -> ApiResult {
+async fn has_prepaid_policy(
+    db: &sqlx::PgPool,
+    account: &str,
+    identity: &sqlx::PgPool,
+) -> Result<bool, sqlx::Error> {
+    let scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT k.scope_key FROM relay_prepaid_limits c
+         JOIN relay_prepaid_limits k USING(account)
+         WHERE c.account=$1 AND c.scope_key='' AND k.scope_key<>''",
+    )
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    if scopes.iter().any(|scope| scope == "*") {
+        return Ok(true);
+    }
+    if scopes.is_empty() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM api_keys
+            WHERE account=$1 AND status='active' AND key_id=ANY($2::text[]))",
+    )
+    .bind(account)
+    .bind(scopes)
+    .fetch_one(identity)
+    .await
+}
+
+async fn quotes(
+    db: &sqlx::PgPool,
+    customer: Option<(&str, &sqlx::PgPool)>,
+    show_region: bool,
+) -> ApiResult {
     let (local, ready): (bool, bool) = sqlx::query_as(
         "SELECT to_regclass('relay_local_grants') IS NOT NULL,
-         to_regclass('relay_local_ready') IS NOT NULL AND to_regclass('relay_local_customers') IS NOT NULL",
+         to_regclass('relay_local_ready') IS NOT NULL AND to_regclass('relay_local_customers') IS NOT NULL
+         AND to_regclass('relay_prepaid_limits') IS NOT NULL",
     )
         .fetch_one(db)
         .await?;
-    let (join, region, visible) = if local && ready {
+    let eligible = match (local, ready, customer) {
+        (true, true, None) => true,
+        (true, true, Some((account, identity))) => {
+            has_prepaid_policy(db, account, identity).await?
+        }
+        _ => false,
+    };
+    let account = customer.map(|(account, _)| account);
+    let (join, region, visible) = if eligible {
         ("LEFT JOIN relay_local_grants g ON g.model=c.model",
         "g.binding#>>'{identity,region}'",
         "(g.model IS NULL OR (

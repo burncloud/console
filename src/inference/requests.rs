@@ -28,16 +28,22 @@ pub(crate) fn valid(id: &str) -> bool {
 struct Record {
     original: Option<Vec<u8>>,
     status: &'static str,
+    review: Option<(i64, bool)>,
 }
 
 async fn read(db: &PgPool, account: &str, id: &str) -> Result<Record, ApiError> {
     let row = sqlx::query(
-        "SELECT s.body_digest, s.rejected_http IS NOT NULL AS rejected,
+        "SELECT t.due_ms, t.due_ms<=floor(extract(epoch FROM statement_timestamp())*1000) AS overdue,
+                s.body_digest, s.rejected_http IS NOT NULL AS rejected,
                 h.state, u.request IS NOT NULL AS metered
          FROM (SELECT $1::text AS account,$2::text AS request) q
          LEFT JOIN console_chat_submissions s USING(account,request)
          LEFT JOIN holds h USING(account,request)
          LEFT JOIN relay_console_usage u USING(account,request)
+         CROSS JOIN LATERAL (
+            SELECT least(floor(extract(epoch FROM s.submitted_at)*1000)::bigint,
+                   CASE WHEN h.created_at>=0 THEN h.created_at END)+86400000 AS due_ms
+         ) t
          WHERE s.request IS NOT NULL OR h.request IS NOT NULL",
     )
     .bind(account)
@@ -56,13 +62,27 @@ async fn read(db: &PgPool, account: &str, id: &str) -> Result<Record, ApiError> 
     };
     Ok(Record {
         original: row.try_get("body_digest")?,
+        review: row
+            .try_get::<Option<i64>, _>("due_ms")?
+            .zip(row.try_get("overdue")?),
         status,
     })
 }
 
-fn response(id: &str, status: &str, error: Option<(u16, &str)>) -> Result<Response, ApiError> {
+fn response(
+    id: &str,
+    status: &str,
+    review: Option<(i64, bool)>,
+    error: Option<(u16, &str)>,
+) -> Result<Response, ApiError> {
     let location = format!("/v1/requests/{id}");
     let mut body = json!({"request_id":id,"status":status,"status_url":location});
+    if status == "pending_review" {
+        if let Some((due, overdue)) = review {
+            body["review_deadline_unix_ms"] = json!(due);
+            body["review_overdue"] = json!(overdue);
+        }
+    }
     let http = if let Some((http, code)) = error {
         body["error"] = json!({"code":code,"message":"Check the original request status. No output is replayed."});
         http
@@ -80,11 +100,25 @@ fn response(id: &str, status: &str, error: Option<(u16, &str)>) -> Result<Respon
 
 pub(super) async fn status(db: &PgPool, account: &str, id: &str) -> Result<Response, ApiError> {
     let record = read(db, account, id).await?;
-    response(id, record.status, None)
+    response(id, record.status, record.review, None)
 }
 
-pub(super) fn uncertain(id: &str, http: u16) -> Result<Response, ApiError> {
-    response(id, "pending_review", Some((http, "delivery_unconfirmed")))
+pub(super) async fn uncertain(
+    db: &PgPool,
+    account: &str,
+    id: &str,
+    http: u16,
+) -> Result<Response, ApiError> {
+    let review = read(db, account, id)
+        .await
+        .ok()
+        .and_then(|record| record.review);
+    response(
+        id,
+        "pending_review",
+        review,
+        Some((http, "delivery_unconfirmed")),
+    )
 }
 
 pub(super) async fn received(
@@ -107,7 +141,7 @@ pub(super) async fn received(
         .execute(db)
         .await;
         if saved.is_err() {
-            return uncertain(id, 503);
+            return uncertain(db, account, id, 503).await;
         }
     }
     Ok(reply)
@@ -141,7 +175,7 @@ pub(super) async fn claim(
         Some(old) if old != fingerprint.as_ref() => "idempotency_conflict",
         _ => "request_already_submitted",
     };
-    response(id, record.status, Some((409, code))).map(Some)
+    response(id, record.status, record.review, Some((409, code))).map(Some)
 }
 
 #[cfg(test)]

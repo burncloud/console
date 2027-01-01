@@ -179,7 +179,9 @@ pub(super) async fn api(
                 Ok(reply) if idempotency.is_some() => {
                     requests::received(&state.db, &account, &id, reply).await
                 }
-                Err(err) if idempotency.is_some() => requests::uncertain(&id, err.status),
+                Err(err) if idempotency.is_some() => {
+                    requests::uncertain(&state.db, &account, &id, err.status).await
+                }
                 result => result,
             }
         }
