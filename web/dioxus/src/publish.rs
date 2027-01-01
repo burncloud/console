@@ -19,6 +19,16 @@ const PRIVATE: &[&str] = &[
     "console/profile",
 ];
 
+const MISSING_STYLE: &str = r"
+                .missing main{max-width:42rem;padding:28px 18px}
+                .missing h1{font-size:clamp(1.4rem,4vw,2rem);line-height:1.35}
+                .missing p{color:#b8c7de}
+                .missing .recovery a{background:#93c2ff;color:#071329;border-radius:8px;margin:6px;padding:12px 18px;font-weight:600}
+                .missing nav a{min-height:44px;box-sizing:border-box}
+                .missing details{margin-top:24px;border-top:1px solid #42516e}
+                .missing summary{padding:14px;cursor:pointer}
+            ";
+
 fn description(r: Region, p: &str) -> (String, String) {
     let w = r.w;
     if crate::download::independent(p) {
@@ -354,15 +364,7 @@ pub fn generate(root: &Path, out: &Path) -> io::Result<()> {
             meta { name:"robots",content:"noindex" }
             title { "404 | BurnCloud" }
             link { rel:"stylesheet",href:"/world.css" }
-            style { dangerous_inner_html: r"
-                .missing main{max-width:42rem;padding:28px 18px}
-                .missing h1{font-size:clamp(1.4rem,4vw,2rem);line-height:1.35}
-                .missing p{color:#b8c7de}
-                .missing .recovery a{background:#93c2ff;color:#071329;border-radius:8px;margin:6px;padding:12px 18px;font-weight:600}
-                .missing nav a{min-height:44px;box-sizing:border-box}
-                .missing details{margin-top:24px;border-top:1px solid #42516e}
-                .missing summary{padding:14px;cursor:pointer}
-            " }
+            style { dangerous_inner_html: MISSING_STYLE }
         }
         body { class:"missing", main {
             img { src:"/mark.svg",width:52,height:52,alt:"BurnCloud" }
