@@ -1,12 +1,12 @@
-name: P0 browser review
+name: P0 interactive verification
 on:
   push:
     branches: ["qa/p0-browser-ed2532f"]
 permissions:
   contents: read
 concurrency:
-  group: p0-browser-ed2532f
-  cancel-in-progress: true
+  group: p0-interactions-ed2532f
+  cancel-in-progress: false
 jobs:
   review:
     runs-on: ubuntu-24.04
@@ -49,20 +49,19 @@ jobs:
           wasm-bindgen --version
           cd "$RUNNER_TEMP/site"
           CARGO_TARGET_DIR="$RUNNER_TEMP/builder" cargo build --locked --bin burncloud-console-build
-      - name: Baseline and isolated page builds
+      - name: Integrated Dioxus application
         run: |
           set -euo pipefail
-          bash .github/p0-review/check.sh
-      - name: Export paired screenshots and checks
-        if: always()
+          cd "$RUNNER_TEMP/all"
+          "$RUNNER_TEMP/builder/debug/burncloud-console-build" --web .
+      - name: Exercise both languages and capture public fixture previews
         run: |
-          node .github/p0-review/gallery.cjs
-          find report -type f -name '*.png' | wc -l
+          node .github/p0-review/flows.mjs "$RUNNER_TEMP/all/web/dioxus/dist"
       - name: Save P0 screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: BurnCloud-P0-Review
+          name: BurnCloud-P0-Flows
           path: report/
           if-no-files-found: error
           retention-days: 14
