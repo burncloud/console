@@ -1,5 +1,5 @@
 const fs=require('node:fs');
-const meta={"home":{"url":"https://github.com/burncloud/console/pull/71","sha":"8a4485c1f0fef801f0f71869d7f9274103b8a75f","number":71},"node":{"url":"https://github.com/burncloud/console/pull/72","sha":"e1c214b83821ab3fc638809312b5fac6100582f3","number":72},"models":{"url":"https://github.com/burncloud/console/pull/73","sha":"1936c522417d52293d52d2f4ecd211888392a5df","number":73},"pricing":{"url":"https://github.com/burncloud/console/pull/74","sha":"a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac","number":74}};
+const meta={"home":{"url":"https://github.com/burncloud/console/pull/71","sha":"8a4485c1f0fef801f0f71869d7f9274103b8a75f","number":71},"node":{"url":"https://github.com/burncloud/console/pull/72","sha":"e1c214b83821ab3fc638809312b5fac6100582f3","number":72},"models":{"url":"https://github.com/burncloud/console/pull/73","sha":"1936c522417d52293d52d2f4ecd211888392a5df","number":73},"pricing":{"url":"https://github.com/burncloud/console/pull/74","sha":"170f9b56c408f22439b1809ec5e745a8b7a227be","number":74}};
 const names={home:"首页",node:"Node 下载",models:"模型目录",pricing:"定价"};
 let rows='',count=0,good=0;
 function get(k){try{return JSON.parse(fs.readFileSync('report/'+k+'.json','utf8'))}catch{return null}}

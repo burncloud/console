@@ -37,6 +37,8 @@ checks() {
   if ! (cd "$site/web/dioxus" && cargo test --locked && cargo test --locked --features preview && node --test preferences.test.cjs) >"$report/$name-test.log" 2>&1; then
     tail -c 3500 "$report/$name-test.log"; result=1
   fi
+  echo "Tests for $name"
+  grep -E '^test result:|^# (pass|fail)' "$report/$name-test.log" || true
   echo "::endgroup::"
 }
 build base before "$RUNNER_TEMP/site"
@@ -50,7 +52,7 @@ checks node "$RUNNER_TEMP/site"
 prepare 1936c522417d52293d52d2f4ecd211888392a5df
 if build models after "$RUNNER_TEMP/site"; then capture models after models; fi
 checks models "$RUNNER_TEMP/site"
-prepare a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac
+prepare 170f9b56c408f22439b1809ec5e745a8b7a227be
 if build pricing after "$RUNNER_TEMP/site"; then capture pricing after pricing; fi
 checks pricing "$RUNNER_TEMP/site"
 touch "$RUNNER_TEMP/all/web/dioxus/src/main.rs"

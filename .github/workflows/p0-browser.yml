@@ -1,12 +1,12 @@
-name: P0 interactive verification
+name: P0 release evidence
 on:
   push:
     branches: ["qa/p0-browser-ed2532f"]
 permissions:
   contents: read
 concurrency:
-  group: p0-interactions-ed2532f
-  cancel-in-progress: false
+  group: p0-release-evidence-ed2532f
+  cancel-in-progress: true
 jobs:
   review:
     runs-on: ubuntu-24.04
@@ -30,7 +30,7 @@ jobs:
           echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/site" ed2532f5d16a43a583bde56c5e6e543fdacd27d2
           git worktree add --detach "$RUNNER_TEMP/all" ed2532f5d16a43a583bde56c5e6e543fdacd27d2
-          for head in 8a4485c1f0fef801f0f71869d7f9274103b8a75f e1c214b83821ab3fc638809312b5fac6100582f3 1936c522417d52293d52d2f4ecd211888392a5df a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac; do
+          for head in 8a4485c1f0fef801f0f71869d7f9274103b8a75f e1c214b83821ab3fc638809312b5fac6100582f3 1936c522417d52293d52d2f4ecd211888392a5df 170f9b56c408f22439b1809ec5e745a8b7a227be; do
             test "$(git merge-base ed2532f5d16a43a583bde56c5e6e543fdacd27d2 "$head")" = "ed2532f5d16a43a583bde56c5e6e543fdacd27d2"
             git diff --binary ed2532f5d16a43a583bde56c5e6e543fdacd27d2 "$head" | git -C "$RUNNER_TEMP/all" apply --3way
           done
@@ -49,19 +49,24 @@ jobs:
           wasm-bindgen --version
           cd "$RUNNER_TEMP/site"
           CARGO_TARGET_DIR="$RUNNER_TEMP/builder" cargo build --locked --bin burncloud-console-build
-      - name: Integrated Dioxus application
+      - name: Baseline and isolated page builds
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/all"
-          "$RUNNER_TEMP/builder/debug/burncloud-console-build" --web .
-      - name: Exercise both languages and capture public fixture previews
+          bash .github/p0-review/check.sh
+      - name: Exercise final merged pages in Chrome
+        if: always()
         run: |
-          node .github/p0-review/flows.mjs "$RUNNER_TEMP/all/web/dioxus/dist"
+          node .github/p0-review/flows.mjs "$RUNNER_TEMP/view-combined"
+      - name: Export paired screenshots and checks
+        if: always()
+        run: |
+          node .github/p0-review/gallery.cjs
+          find report -type f -name '*.png' | wc -l
       - name: Save P0 screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: BurnCloud-P0-Flows
+          name: BurnCloud-P0-Review
           path: report/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
