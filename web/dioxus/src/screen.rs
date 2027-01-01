@@ -19,6 +19,9 @@ pub fn App(locale: usize, route: String) -> Element {
     use_effect(move || {
         let path = path();
         let _locale = place();
+        if !st.peek().status.is_empty() {
+            st.write().status.clear();
+        }
         if st.peek().modal != Popup::None {
             st.write().open(Popup::None);
         }
@@ -54,8 +57,9 @@ pub fn App(locale: usize, route: String) -> Element {
         div{class:"machine",
             div{class:"speaker","aria-hidden":"true",i{}}
             div{class:"bezel",div{class:"glass",
+                a{class:"skip-content",href:"#body",{crate::download::text(region,"Skip to content","跳到主要内容")}}
                 {header(st,region,&data,&route)}
-                main{id:"body",{page}
+                main{id:"body",tabindex:"-1",{page}
                     if route.starts_with("models") || route.starts_with("docs") || route=="pricing" {
                         aside{class:"node-access",
                             a{class:"link",href:region.href("node"),{crate::download::title(region)}}
@@ -69,7 +73,7 @@ pub fn App(locale: usize, route: String) -> Element {
                         }}
                     }
                 }
-                div{id:"status",role:"status","aria-live":"polite","{data.status}"}
+                div{id:"status","data-copy":(data.status==region.w.copied).to_string(),role:"status","aria-live":"polite","{data.status}"}
             }}
             if data.classic{{hardware(st,region,&data, false)}}
          }
@@ -122,9 +126,9 @@ fn header(mut st: Signal<State>, region: Region, view: &State, route: &str) -> E
                a{class:"reg",href:region.href("register"),"{label.register}"}
            }else{a{class:"login",href:region.href("console/profile"),"{label.settings}"}}
            a{class:"console-link",href:region.href("console"),"aria-current":active(route.starts_with("console")),"{label.console}"}
-           button{id:"locale",title:label.region,"aria-haspopup":"dialog","aria-label":format!("{} · {}",label.region,region.name),onclick:move |_|st.write().open(Popup::Locale),"{code}"}
+           button{id:"locale","aria-expanded":(view.modal==Popup::Locale).to_string(),title:label.region,"aria-haspopup":"dialog","aria-label":format!("{} · {}",label.region,region.name),onclick:move |_|st.write().open(Popup::Locale),"{code}"}
            div{id:"shade",if !view.classic{{tint(st,region,view)}}}
-           button{class:"menu","aria-label":label.menu,onclick:move |_|st.write().open(Popup::Menu),i{}}
+           button{class:"menu","aria-label":label.menu,"aria-haspopup":"dialog","aria-expanded":(view.modal==Popup::Menu).to_string(),onclick:move |_|st.write().open(Popup::Menu),i{}}
        }
     }}
 }

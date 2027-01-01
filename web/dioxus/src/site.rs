@@ -47,14 +47,75 @@ function copyMeta(doc){
     else document.documentElement.setAttribute(name,value);
   }
 }
+let restoring=false;
+function rememberScroll(){
+  if(restoring)return;
+  const y=document.getElementById('body')?.scrollTop||0;
+  if(history.state?.readY!==y)history.replaceState({...history.state,readY:y},'');
+}
+let scrollTimer;
+document.addEventListener('scroll',e=>{
+  if(e.target.id!=='body'||restoring)return;
+  clearTimeout(scrollTimer);
+  scrollTimer=setTimeout(rememberScroll,160);
+},true);
+function positionPage(ticket,y){
+  const end=performance.now()+1800;
+  const stop=()=>{if(ticket===visit)restoring=false};
+  restoring=true;
+  for(const type of ['wheel','touchstart','keydown'])window.addEventListener(type,stop,{once:true,passive:true});
+  let focused=false;
+  function place(){
+    const body=document.getElementById('body');
+    if(ticket!==visit||!restoring||!body){
+      for(const type of ['wheel','touchstart','keydown'])window.removeEventListener(type,stop);
+      return;
+    }
+    if(!focused){body.focus({preventScroll:true});focused=true}
+    body.scrollTop=y;
+    if(Math.abs(body.scrollTop-y)<1||performance.now()>=end)stop();
+    requestAnimationFrame(place);
+  }
+  requestAnimationFrame(()=>requestAnimationFrame(place));
+}
+function pageError(target,push){
+  const zh=document.documentElement.dataset.code==='zh-cn';
+  const banner=document.createElement('div');
+  banner.id='nav-retry';
+  banner.setAttribute('role','alert');
+  banner.textContent=zh?'页面加载失败，请检查网络。':'Page unavailable. Check your connection.';
+  const retry=document.createElement('button');
+  retry.textContent=zh?'重试':'Retry';
+  retry.onclick=()=>openPage(target.href,push);
+  const close=document.createElement('button');
+  close.textContent=zh?'关闭':'Close';
+  close.onclick=()=>banner.remove();
+  banner.append(retry,close);
+  (document.querySelector('dialog[open]')||document.body).append(banner);
+}
 async function openPage(url,push){
   const target=new URL(url,location.href);
   if(!ready||target.origin!==location.origin){location.assign(target.href);return}
+  document.getElementById('nav-retry')?.remove();
+  clearTimeout(scrollTimer);
+  restoring=false;
   const ticket=++visit;
-  const reply=await fetch(target.href,{credentials:'same-origin',headers:{Accept:'text/html'}});
-  if(ticket!==visit)return;
-  if(!reply.ok){location.assign(target.href);return}
-  const doc=new DOMParser().parseFromString(await reply.text(),'text/html');
+  const y=push?0:history.state?.readY||0;
+  let doc;
+  try{
+    const reply=await fetch(target.href,{credentials:'same-origin',headers:{Accept:'text/html'}});
+    if(ticket!==visit)return;
+    if(!reply.ok){
+      if(reply.status>=500)throw new Error('unavailable');
+      location.assign(target.href);return
+    }
+    doc=new DOMParser().parseFromString(await reply.text(),'text/html');
+  }catch{
+    if(ticket!==visit)return;
+    if(!push){location.replace(target.href);return}
+    pageError(target,push);
+    return;
+  }
   if(ticket!==visit)return;
   const next=doc.getElementById('main');
   const main=document.getElementById('main');
@@ -67,13 +128,13 @@ async function openPage(url,push){
   document.body.dataset.page=doc.body.dataset.page;
   main.dataset.region=next.dataset.region||'0';
   main.dataset.route=next.dataset.route||'';
-  if(push)history.pushState({spa:true},'',target.href);
+  if(push){rememberScroll();history.pushState({spa:true,readY:0},'',target.href)}
   last=-1;
   navigate(Number(main.dataset.region||0),main.dataset.route||'');
-  scrollTo(0,0);
+  positionPage(ticket,y);
 }
 function localTarget(anchor){
-  if(!anchor||anchor.target&&anchor.target!=='_self'||anchor.hasAttribute('download'))return null;
+  if(!anchor||anchor.classList.contains('skip-content')||anchor.target&&anchor.target!=='_self'||anchor.hasAttribute('download'))return null;
   const url=new URL(anchor.href,location.href);
   if(url.origin!==location.origin||url.protocol!==location.protocol)return null;
   if(url.pathname.startsWith('/downloads/')||url.pathname.startsWith('/console/v1')||url.pathname.startsWith('/ops/v1')||url.pathname.startsWith('/pkg/'))return null;
@@ -84,8 +145,9 @@ document.addEventListener('click',event=>{
   const anchor=event.target.closest?.('a[href]');
   const url=localTarget(anchor);
   if(!url)return;
-  if(!ready && new URL(location.href).searchParams.get('theme')==='amber')url.searchParams.set('theme','amber');
+  if(new URL(location.href).searchParams.get('theme')==='amber')url.searchParams.set('theme','amber');
   if(url.pathname===location.pathname&&url.search===location.search&&url.hash)return;
+  if(url.pathname!==location.pathname&&url.hash)return;
   event.preventDefault();
   openPage(url.href,true);
 });
@@ -158,6 +220,23 @@ ready=true;
 #[cfg(test)]
 mod tests {
     use super::SCRIPT;
+
+    #[test]
+    fn page_recovery_is_limited_to_navigation() {
+        for marker in [
+            "history.state?.readY",
+            "document.getElementById('body')",
+            "pageError(target,push)",
+            "ticket!==visit",
+            "anchor.hasAttribute('download')",
+        ] {
+            assert!(SCRIPT.contains(marker));
+        }
+        let read = SCRIPT.split_once("async function openPage").unwrap().1;
+        let read = read.split_once("function localTarget").unwrap().0;
+        assert_eq!(read.matches("fetch(").count(), 1);
+        assert!(!read.contains("POST"));
+    }
 
     #[test]
     fn browser_script_starts_wasm_once_and_navigates_in_place() {
