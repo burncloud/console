@@ -324,7 +324,6 @@ fn model_notice(
     notice: Element,
 ) -> Element {
     let w = r.w;
-    // The public slug identifies a model, never its availability or rates.
     let detail = model_page(path);
     let route = path.to_owned();
     let pending = cfg!(target_arch = "wasm32") && s.market.offers.is_none() && !s.market.error;
