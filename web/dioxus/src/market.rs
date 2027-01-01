@@ -277,6 +277,15 @@ pub(crate) fn tariff(r: Region, m: &Offer) -> Element {
         span{"{name} " b{dir:"ltr",{m.rate(i)}}}
     }}}
 }
+fn model_identity(r: Region, i: usize) -> Element {
+    let model = MODELS[i];
+    rsx! {
+        a{class:"link return-models",href:r.href("models"),"← {r.w.models}"}
+        div{class:"model-title",{mark(i)}h1{dir:"ltr","{model.name}"}}
+        div{class:"provider",bdi{"{model.provider}"}span{" · "}{r.tag_name(model.category)}}
+        p{class:"subtext",{r.description(i)}}
+    }
+}
 fn card(mut st: Signal<State>, r: Region, s: &State, m: &Offer) -> Element {
     let w = r.w;
     let known = MODELS.iter().position(|v| v.id == m.id);
@@ -286,15 +295,56 @@ fn card(mut st: Signal<State>, r: Region, s: &State, m: &Offer) -> Element {
     rsx! {article{class:"model-card",
         div{class:"card-title",
           if let Some(i)=known{{mark(i)}}else{{icon("models","")}}
-          h2{dir:"ltr",if let Some(i)=known{a{href:r.href(&MODELS[i].slug()),title:"{m.id}","{MODELS[i].name}"}}else{a{href:detail.clone(),"{m.id}"}}}
+          div{class:"model-name",
+            h2{dir:"ltr",a{href:detail.clone(),title:"{m.id}",{m.name()}}}
+            if let Some(i)=known{small{bdi{"{MODELS[i].provider}"}" · "{r.tag_name(MODELS[i].category)}}}
+          }
           button{class:"fav","aria-label":format!("{} · {}",w.saved,m.id),"aria-pressed":saved.to_string(),onclick:move |_|st.write().market.save_star(id.clone()),if saved{"★"}else{"☆"}}
         }
-        if let Some(i)=known{p{{r.description(i)}}}
+        if let Some(i)=known{
+            {crate::public::model_id(st,r,&m.id)}
+            p{{r.description(i)}}
+        }else{
+            div{class:"copy-id",span{"{w.model} ID"}{crate::ui::copy_button(st,w.copy,w.copied,m.id.clone())}}
+        }
         {tariff(r,m)}
         div{class:"card-acts",
             a{class:"link",href:detail,"{w.detail}"}
             a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
             a{class:"outline",href:link(r,"console/play",&m.id),"{w.trial}"}
+        }
+    }}
+}
+fn model_notice(
+    st: Signal<State>,
+    r: Region,
+    s: &State,
+    path: &str,
+    title: &str,
+    notice: Element,
+) -> Element {
+    let w = r.w;
+    // The public slug identifies a model, never its availability or rates.
+    let detail = model_page(path);
+    let route = path.to_owned();
+    let pending = cfg!(target_arch = "wasm32") && s.market.offers.is_none() && !s.market.error;
+    rsx! {section{class:if detail.is_some(){"page one-model"}else{"page"},id:"catalog-page",
+        if let Some(i)=detail{
+            {model_identity(r,i)}
+            div{class:"model-id",code{dir:"ltr","{MODELS[i].id}"}}
+        }else{{heading(title,"MODEL INDEX")}}
+        div{class:"catalog-notice",
+            if pending{
+                p{id:"catalog-status",role:"status","aria-busy":"true","{w.models}…"}
+            }else{
+                {notice}
+                if cfg!(target_arch="wasm32"){
+                    button{class:"link",onclick:move |_|load(st,route.clone()),"{w.refresh}"}
+                }else{
+                    a{class:"link",href:r.href(path),"{w.refresh}"}
+                }
+            }
+            a{class:"link",href:r.href("docs/models"),dir:"ltr","GET /v1/models"}
         }
     }}
 }
@@ -330,11 +380,7 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
                 a{class:"link",href:r.href(path),"{w.refresh}"}
             }};
         }
-        return rsx! {section{class:"page",id:"catalog-page",
-            {heading(title,"BURNCLOUD")}
-            {notice}
-            a{class:"link",href:r.href(path),"{w.refresh}"}
-        }};
+        return model_notice(st, r, s, path, title, notice);
     };
     if path == "pricing" {
         return pricing(st, r, s, items);
@@ -344,11 +390,9 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
     }
     if let Some(i) = model_page(path) {
         let model = MODELS[i];
-        return rsx! {section{class:"page one-model",a{class:"link",href:r.href("models"),"← {w.models}"}
-          div{class:"model-title",{mark(i)}h1{dir:"ltr","{model.name}"}}
-           div{class:"provider",bdi{"{model.provider}"}span{" · "}{r.tag_name(model.category)}}
-           p{class:"subtext",{r.description(i)}}
-           div{class:"model-id",code{dir:"ltr","{model.id}"}{crate::ui::copy_button(st,w.copy,w.copied,model.id.into())}}
+        return rsx! {section{class:"page one-model",
+          {model_identity(r,i)}
+          {crate::public::model_id(st,r,model.id)}
 
           if let Some(m)=items.iter().find(|x|x.id==model.id){
               h2{"{w.rate}"}
@@ -380,8 +424,11 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
          div{class:"tabs",for i in 0..6{button{"aria-pressed":(s.filter==i).to_string(),onclick:move |_|st.write().filter=i,{r.tag_name(i)}}}}
          label{class:"search",{icon("search","new-only")}input{r#type:"search",id:"search","aria-label":w.search,value:"{s.term}",maxlength:80,placeholder:w.search,oninput:move |e|st.write().term=e.value()}}
         }
-        div{class:"summary",span{"{w.list} · {results.len()}"}span{"{w.rate}"}}
-        div{class:"cards",id:"results",if results.is_empty(){p{"{w.empty}"}}for m in results{{card(st,r,s,m)}}}
+        div{class:"summary",span{id:"count","aria-live":"polite","{w.list} · {results.len()}"}span{"{w.rate}"}}
+        div{class:"cards",id:"results",
+            if results.is_empty(){{crate::public::empty_models(st,r)}}
+            for m in results{{card(st,r,s,m)}}
+        }
     }}
 }
 fn dynamic_detail(st: Signal<State>, r: Region, current: Option<&Offer>) -> Element {
@@ -390,7 +437,7 @@ fn dynamic_detail(st: Signal<State>, r: Region, current: Option<&Offer>) -> Elem
         a{class:"link",href:r.href("models"),"← {w.models}"}
         if let Some(m)=current {
             h1{dir:"ltr",style:"overflow-wrap:anywhere","{m.id}"}
-            div{class:"model-id",code{dir:"ltr","{m.id}"}{crate::ui::copy_button(st,w.copy,w.copied,m.id.clone())}}
+            {crate::public::model_id(st,r,&m.id)}
             h2{"{w.price_unit}"}
             {tariff(r,m)}
             div{class:"actions",
@@ -522,5 +569,53 @@ mod tests {
         );
         assert!(parse(r#"{"prices":[]}"#).unwrap().is_empty());
         assert_eq!(encode("a/b?v&x"), "a%2Fb%3Fv%26x");
+    }
+    #[test]
+    fn public_detail_keeps_identity_without_quota_or_prices() {
+        #[component]
+        fn ModelPage() -> Element {
+            let st = use_signal(State::default);
+            let r = crate::catalog::REGIONS[1];
+            page(st, r, &State::default(), &MODELS[0].slug())
+        }
+        let html = dioxus_ssr::render_element(rsx! { ModelPage {} });
+        assert!(html.contains(MODELS[0].id));
+        assert!(html.contains(MODELS[0].name));
+        assert!(html.contains(MODELS[0].provider));
+        assert!(html.contains("href=\"/zh-cn/models/\""));
+        assert!(!html.contains("console/play"));
+        assert!(!html.contains("class=\"tariff\""));
+    }
+
+    #[test]
+    fn catalog_exposes_copy_and_model_links_or_a_reset_action() {
+        #[component]
+        fn CatalogTest(term: String) -> Element {
+            let st = use_signal(State::default);
+            let state = State {
+                term,
+                market: Market {
+                    offers: Some(vec![Offer {
+                        id: "org/long-name+preview".into(),
+                        tiers: vec![[5, 1, 9]],
+                        processing_region: None,
+                    }]),
+                    ..Market::default()
+                },
+                ..State::default()
+            };
+            page(st, crate::catalog::REGIONS[1], &state, "models")
+        }
+        let r = crate::catalog::REGIONS[1];
+        let html = dioxus_ssr::render_element(rsx! { CatalogTest { term: "LONG" } });
+        assert!(html.contains("class=\"copy-id\""));
+        assert!(html.contains(r.w.copy));
+        for path in ["models", "pricing", "console/play"] {
+            assert!(html.contains(&format!("/zh-cn/{path}/?model=org%2Flong-name%2Bpreview")));
+        }
+        let empty = dioxus_ssr::render_element(rsx! { CatalogTest { term: "missing" } });
+        assert!(empty.contains(r.w.empty));
+        assert!(empty.contains(r.w.reset));
+        assert!(!empty.contains("class=\"model-card\""));
     }
 }
