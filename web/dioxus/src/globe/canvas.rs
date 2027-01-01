@@ -19,6 +19,7 @@ pub struct Frame {
     pub grid: Path2d,
     pub active: usize,
     pub compact: bool,
+    pub inset: bool,
     pub palette: String,
     pub city: &'static str,
     plate: Canvas,
@@ -113,7 +114,8 @@ pub fn paint_world(active: usize) -> Draw {
     if w < 1. || h < 1. {
         return Ok(());
     }
-    let compact = root.client_width() <= 1020;
+    let inset = canvas.has_attribute("data-inset");
+    let compact = inset || root.client_width() <= 1020;
     let stale = FRAME.with_borrow(|cached| {
         cached.as_ref().is_none_or(|frame| {
             frame.size != (w, h)
@@ -152,6 +154,7 @@ pub fn paint_world(active: usize) -> Draw {
         grid,
         active: active % 9,
         compact,
+        inset,
         palette,
         city: region.city,
         plate,

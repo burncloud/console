@@ -22,7 +22,11 @@ function redraw(route){
     if(canvas!==observed){resize.disconnect();resize.observe(canvas);observed=canvas}
     const index=Number(route);
     paint_world(index);
-    if(last!==index){scan(last<0?1750:720,last<0);last=index}
+    if(last!==index){
+      const inset=canvas.hasAttribute('data-inset');
+      scan(inset?1150:(last<0?1750:720),!inset&&last<0);
+      last=index;
+    }
   });
 }
 function day(offset){

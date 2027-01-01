@@ -134,7 +134,8 @@ function paint(){
   if(w<1||h<1)return false;
   const geo=(root.dataset.geo||canvas.dataset.origin||'116.4074,39.9042').split(',');
   const map={...hubsFor(root.dataset.code||'zh-cn'),origin:[Number(geo[0]),Number(geo[1])]};
-  const compact=root.clientWidth<=1020,day=root.dataset.color==='day';
+  const inset=canvas.hasAttribute('data-inset');
+  const compact=inset||root.clientWidth<=1020,day=root.dataset.color==='day';
   const dpi=Math.min(2,Math.max(1,window.devicePixelRatio||1));
   canvas.width=Math.round(w*dpi);canvas.height=Math.round(h*dpi);
   const ctx=canvas.getContext('2d');
@@ -196,7 +197,7 @@ function paint(){
   beacon(ctx,project(map.center,map.origin[0],map.origin[1]),true);
   tag(ctx,map,root.dataset.city||'北京',radius/200);
   ctx.restore();
-  waves(ctx,frame,day);
+  if(!inset)waves(ctx,frame,day);
   root.dataset.globe='ready';
   return true;
 }
