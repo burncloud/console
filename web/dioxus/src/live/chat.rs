@@ -272,7 +272,7 @@ pub(super) fn view(
             input { r#type:"password", id:"play-key", dir:"ltr", disabled:locked, autocomplete:"off", maxlength:97,
                 required:true, spellcheck:"false", placeholder:"{w.key_label}", "aria-describedby":"play-key-hint",
                 onmounted:move |_|session.write().chat.has_key=false,
-                oninput:move|ev|session.write().chat.has_key=!ev.value().trim().is_empty()
+                oninput:move|ev|session.write().chat.has_key = !ev.value().trim().is_empty()
             }
             small { id:"play-key-hint", "{key_hint}" }
             div { class:"trial-title",
