@@ -10,7 +10,7 @@ pub fn page(st: Signal<State>, region: Region, view: &State, p: &str) -> Element
         return detail(st, region, i);
     }
     if let Some((_, title, text)) = region.policies().into_iter().find(|item| item.0 == p) {
-        return rsx! {section{class:"page",
+        return rsx! {section{class:"page policy-reader",
             {heading(title,"BurnCloud Ltd.")}
             article{class:"doc",
                 if p == "contact" {
