@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS console_receive_assignments (
  until_ms BIGINT NOT NULL DEFAULT 0, ids TEXT[] NOT NULL DEFAULT '{}',
  used TEXT[] NOT NULL DEFAULT '{}', activated_at TIMESTAMPTZ, revoked_at TIMESTAMPTZ
 );
+CREATE TABLE IF NOT EXISTS console_receive_nonces (
+ task BIGINT NOT NULL, nonce BYTEA NOT NULL, PRIMARY KEY(task,nonce)
+);
 CREATE TABLE IF NOT EXISTS console_receive_events (
  task BIGINT NOT NULL REFERENCES console_receive_assignments(task),
  generation BIGINT NOT NULL, action TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
@@ -229,17 +232,12 @@ async fn issue(c: &mut PgConnection, q: &Request, lease: &mut Lease, limit: i64)
     if updated.rows_affected() != 1 {
         return Err(conflict());
     }
-    lease
-        .event(
-            c,
-            q.task,
-            if previous.is_some() {
-                "renew"
-            } else {
-                "authorize"
-            },
-        )
-        .await?;
+    let action = if previous.is_some() {
+        "renew"
+    } else {
+        "authorize"
+    };
+    lease.event(c, q.task, action).await?;
     Ok(
         json!({"previous_status":previous.map(|_|status(q,"naturally_expired")),
  "grant":{"binding":q.binding,"resources":q.resources,"receive_only":true,
@@ -350,6 +348,24 @@ pub(crate) async fn dispatch(
         return Err(invalid());
     }
     let sig = URL_SAFE_NO_PAD.decode(signature).map_err(|_| denied())?;
+    let key: Vec<u8> =
+        sqlx::query_scalar("SELECT device_key FROM console_receive_assignments WHERE task=$1")
+            .bind(q.task)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(denied)?;
+    UnparsedPublicKey::new(&ED25519, &key)
+        .verify(&message(origin, action, body), &sig)
+        .map_err(|_| denied())?;
+    let fresh = sqlx::query(
+        "INSERT INTO console_receive_nonces VALUES($1,decode($2,'hex')) ON CONFLICT DO NOTHING",
+    )
+    .bind(q.task)
+    .bind(&q.nonce)
+    .execute(db)
+    .await?
+    .rows_affected()
+        == 1;
     let mut tx = db.begin().await?;
     sqlx::query("SET LOCAL lock_timeout='2s'")
         .execute(&mut *tx)
@@ -359,10 +375,10 @@ pub(crate) async fn dispatch(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(denied)?;
-    UnparsedPublicKey::new(&ED25519, row.try_get::<&[u8], _>("device_key")?)
-        .verify(&message(origin, action, body), &sig)
-        .map_err(|_| denied())?;
-    if now(&mut tx).await?.abs_diff(q.sent_ms) > 15_000 {
+    if row.try_get::<&[u8], _>("device_key")? != key
+        || (!fresh && (action != "revoke" || !row.try_get::<bool, _>("terminal")?))
+        || now(&mut tx).await?.abs_diff(q.sent_ms) > 15_000
+    {
         return Err(denied());
     }
     let mut l = Lease::load(&row, &q)?;

@@ -9,13 +9,29 @@ mod fixture;
 pub(super) use fixture::socket;
 
 async fn call(state: &crate::State, key: &Ed25519KeyPair, action: &str, q: &Value) -> ApiResult {
-    let bytes = q.to_string().into_bytes();
+    send(state, action, &signed(state, key, action, q)).await
+}
+
+fn signed(
+    state: &crate::State,
+    key: &Ed25519KeyPair,
+    action: &str,
+    q: &Value,
+) -> (Vec<u8>, String) {
+    let mut request = q.clone();
+    let [a, b] = [(); 2].map(|()| u128::from_be_bytes(crate::session::random().unwrap()));
+    request["nonce"] = json!(format!("{a:032x}{b:032x}"));
+    let bytes = request.to_string().into_bytes();
     let sig = key.sign(&message(&state.origin, action, &bytes));
+    (bytes, URL_SAFE_NO_PAD.encode(sig))
+}
+
+async fn send(state: &crate::State, action: &str, wire: &(Vec<u8>, String)) -> ApiResult {
     let (parts, body) = Http::post(format!("/node/v1/resources/{action}"))
         .header("host", "localhost:9000")
         .header("content-type", "application/json")
-        .header("x-burncloud-device-signature", URL_SAFE_NO_PAD.encode(sig))
-        .body(Body::from(bytes))
+        .header("x-burncloud-device-signature", &wire.1)
+        .body(Body::from(wire.0.clone()))
         .unwrap()
         .into_parts();
     let reply = crate::entry::resource(state, &parts, body, action).await?;
@@ -89,7 +105,8 @@ async fn device_scope_three_resource_renewal_and_terminal_revoke() {
     assert!(first["grant"]["previous"].is_null());
     assert!(call(&state, &k, "authorize", &q).await.is_err());
     q["generation"] = json!(1);
-    assert!(call(&state, &k, "renew", &q).await.is_err());
+    let early = signed(&state, &k, "renew", &q);
+    assert_eq!(send(&state, "renew", &early).await.err(), Some(conflict()));
     let mut replay = q.clone();
     replay["binding"]["challenge"] = json!("b".repeat(64));
     assert!(call(&state, &k, "activate", &replay).await.is_err());
@@ -98,6 +115,7 @@ async fn device_scope_three_resource_renewal_and_terminal_revoke() {
         .await
         .unwrap();
     assert!(call(&state, &k, "activate", &q).await.is_err());
+    assert_eq!(send(&state, "renew", &early).await.err(), Some(denied()));
     let (a, b) = tokio::join!(call(&state, &k, "renew", &q), call(&state, &k, "renew", &q));
     assert_ne!(a.is_ok(), b.is_ok());
     let next = a.or(b).unwrap();
@@ -112,7 +130,13 @@ async fn device_scope_three_resource_renewal_and_terminal_revoke() {
         hash(&next["grant"]["links"])
     );
     assert_eq!(fixture::count(), 3);
-    call(&state, &k, "revoke", &q).await.unwrap();
+    let revoke = signed(&state, &k, "revoke", &q);
+    for _ in 0..2 {
+        assert_eq!(
+            send(&state, "revoke", &revoke).await.unwrap()["status"]["status"],
+            "revoked"
+        );
+    }
     assert_eq!(fixture::count(), 0);
     q["generation"] = json!(2);
     assert_eq!(
