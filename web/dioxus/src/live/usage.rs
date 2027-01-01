@@ -84,23 +84,18 @@ pub(super) fn controls(
             }
         }
         if !overview {
-            form{class:"actions",style:"flex-wrap:wrap;margin-bottom:1em",onsubmit:move |ev|{
-                ev.prevent_default();
-                let id = session.peek().request_draft.trim().to_owned();
-                if session.peek().waiting || id.is_empty(){ return; }
-                session.write().request_filter=Some(id.clone());
-                session.write().complete=false;
-                start_direct(session,true,move|api|api.find_request(id));
-            },
+            div{class:"actions",style:"flex-wrap:wrap;margin-bottom:1em",
                 label{style:"min-width:0;flex:1 1 14rem",r#for:"request-id",
                     if zh{"请求号（全部日期）"}else{"Request ID (all dates)"}
                     input{id:"request-id",dir:"ltr",autocomplete:"off",spellcheck:"false",
                         style:"display:block;width:100%;min-width:0",required:true,maxlength:255,
                         value:"{s.request_draft}",disabled:s.waiting,
-                        oninput:move|ev|session.write().request_draft=ev.value()
+                        oninput:move|ev|session.write().request_draft=ev.value(),
+                        onkeydown:move |ev|if ev.key()==Key::Enter{lookup(session);}
                     }
                 }
-                button{r#type:"submit",class:"primary",disabled:s.waiting||s.request_draft.trim().is_empty(),
+                button{r#type:"button",class:"primary",disabled:s.waiting||s.request_draft.trim().is_empty(),
+                    onclick:move|_|lookup(session),
                     if zh{"查询"}else{"Find request"}
                 }
                 if s.request_filter.is_some(){
@@ -112,6 +107,16 @@ pub(super) fn controls(
             }
         }
     }
+}
+
+fn lookup(mut session: Signal<Session>) {
+    let id = session.peek().request_draft.trim().to_owned();
+    if session.peek().waiting || id.is_empty() {
+        return;
+    }
+    session.write().request_filter = Some(id.clone());
+    session.write().complete = false;
+    start_direct(session, true, move |api| api.find_request(id));
 }
 
 pub(super) fn breakdown(r: Region, item: &Entry) -> Element {

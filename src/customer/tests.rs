@@ -251,7 +251,22 @@ async fn only_valid_effective_selling_prices_for_listed_channels_are_public() {
         INSERT INTO relay_local_grants VALUES ('m','{"model":"m","channel":"a","alias":"internal","identity":{"region":"sg","revision":4,"gpu":"hidden"}}',false,now()+interval '5 min');
         INSERT INTO relay_local_customers VALUES ('m','alice',4,now()+interval '5 min',false),('m','bob',3,now()+interval '5 min',false);
     "#).execute(&db).await.unwrap();
+    assert_eq!(public_catalog(&db).await.unwrap()["prices"], json!([]));
+    sqlx::query("CREATE TEMP TABLE relay_local_ready(model text,binding jsonb)")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(public_catalog(&db).await.unwrap()["prices"], json!([]));
+    sqlx::query("INSERT INTO relay_local_ready SELECT model,binding FROM relay_local_grants")
+        .execute(&db)
+        .await
+        .unwrap();
     let public = public_catalog(&db).await.unwrap();
+    assert_eq!(site_catalog(&db, Some("alice")).await.unwrap(), public);
+    assert_eq!(
+        site_catalog(&db, Some("bob")).await.unwrap()["prices"],
+        json!([])
+    );
     assert_eq!(
         public,
         json!({"prices":[{"model":"m","input":"51","cached_input":"51","output":"62","processing_region":"sg"}]})

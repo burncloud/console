@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS console_chat_submissions (
     PRIMARY KEY(account,request)
 );";
 
-pub(super) fn valid(id: &str) -> bool {
+pub(crate) fn valid(id: &str) -> bool {
     id.strip_prefix("bc_").is_some_and(|s| {
         matches!(s.len(), 32 | 43)
             && s.bytes()

@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 mod statistics;
+mod trace;
 
 const ACCOUNTS:&str="SELECT row_to_json(t)::text FROM (
     SELECT COALESCE(c.account,b.account) AS account, c.username, c.enabled, c.created_at,
@@ -97,6 +98,7 @@ pub(super) async fn read(state: &State, path: &str, query: &str) -> ApiResult {
         "/catalog" => rows(&state.db, CATALOG, "catalog", query).await,
         "/price-reviews" if query.is_empty() => state.admin("price-reviews", json!({})).await,
         "/prices" => rows(&state.db, PRICES, "prices", query).await,
+        "/request-trace" => trace::read(&state.db, query).await,
         "/ledger" => rows(&state.db, LEDGER, "ledger", query).await,
         "/audit" => rows(&state.db, AUDIT, "audit", query).await,
         "/stats" => statistics::read(&state.db, query).await,
