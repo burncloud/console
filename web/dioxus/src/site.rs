@@ -146,6 +146,10 @@ window.addEventListener('keydown',event=>{
   }
 });
 window.addEventListener('resize',()=>{if(last>=0)redraw(last)});
+// Let the mounted Dioxus handler own the single POST. Keep the native SSR fallback.
+document.addEventListener('submit',event=>{
+  if(ready && event.target.matches('#customer-auth #auth'))event.preventDefault();
+},true);
 await init();
 ready=true;
 "#;
