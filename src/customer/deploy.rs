@@ -10,6 +10,9 @@ use std::fmt::Write;
 #[path = "../../web/local_plan.rs"]
 mod plan;
 
+#[cfg(target_os = "linux")]
+pub(crate) mod authority;
+
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS console_local_offers (
     intent TEXT PRIMARY KEY CHECK (intent ~ '^[0-9a-f]{32}$'),

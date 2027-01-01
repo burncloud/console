@@ -19,7 +19,7 @@ use crate::{Actor, ApiError, State};
 
 mod schema;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use schema::migrate;
 
