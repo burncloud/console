@@ -364,13 +364,13 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
             "{message} " a{class:"link",href:r.href("contact"),"{w.contact}"}
         }};
         if path == "pricing" {
-            return rsx! {section{class:"page",id:"catalog-page",
+            return rsx! {section{class:"page pricing-page",id:"catalog-page",
                 {heading(w.pricing,"TOKEN PRICING")}
                 {notice}
                 div{class:"estimator quote",
-                    div{class:"calcSelect",label{"{w.model}"}span{"—"}}
+                    div{class:"calcSelect",span{"{w.model}"}span{"—"}}
                     for name in [w.uncached,w.cached,w.output]{
-                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",disabled:true,value:"0"}}
+                        label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",disabled:true,placeholder:"—"}}
                     }
                     div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","—"}}
                 }
@@ -449,24 +449,27 @@ fn dynamic_detail(st: Signal<State>, r: Region, current: Option<&Offer>) -> Elem
 }
 fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Element {
     let w = r.w;
-    let input = s.counts.each_ref().map(|v| crate::public::quantity(v));
-    let output = match (
-        s.market.current(),
-        input,
-        crate::public::quantity(&s.cached),
-    ) {
-        (Some(offer), [Some(input), Some(output)], Some(cache)) => {
-            offer.estimate([input, cache, output])
+    let input = [&s.counts[0], &s.cached, &s.counts[1]].map(|v| crate::public::quantity(v));
+    let invalid = input.contains(&None);
+    let region = crate::download::text(r, "Processing region", "处理地区");
+    let hint = crate::download::text(
+        r,
+        "Enter a whole number from 0 to 1,000,000,000 in each field.",
+        "每项请输入 0 到 1,000,000,000 之间的整数。",
+    );
+    let output = match (s.market.current(), input) {
+        (Some(offer), [Some(uncached), Some(cached), Some(output)]) => {
+            offer.estimate([uncached, cached, output])
         }
         _ => None,
     }
     .unwrap_or_else(|| "—".into());
-    rsx! {section{class:"page",
+    rsx! {section{class:"page pricing-page",
         {heading(w.pricing,"TOKEN PRICING")}
         div{class:"estimator quote",
-            div{class:"calcSelect",label{"{w.model}"}{select(st,r,s)}}
+            div{class:"calcSelect",span{"{w.model}"}{select(st,r,s)}}
             for (i,(name,value)) in [(w.uncached,&s.counts[0]),(w.cached,&s.cached),(w.output,&s.counts[1])].into_iter().enumerate(){
-                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr","aria-invalid":crate::public::quantity(value).is_none().to_string(),value:"{value}",oninput:move |e|{
+                label{"{name} · Token" input{class:"qty",inputmode:"numeric",maxlength:10,dir:"ltr",autocomplete:"off","aria-invalid":input[i].is_none().to_string(),"aria-describedby":"qty-hint",value:"{value}",oninput:move |e|{
                     let mut state=st.write();
                     match i {
                         0 => state.counts[0]=e.value(),
@@ -475,13 +478,31 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
                     }
                 }}}
             }
-            div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","{output}"}}
+            p{id:"qty-hint",role:"status",if invalid{"{hint}"}}
+            div{class:"estimate",
+                small{"{w.estimate} / USD"}
+                output{id:"estimate",dir:"ltr","aria-live":"polite","{output}"}
+            }
+            if let Some(m)=s.market.current(){
+                div{class:"selected-cost",
+                    div{class:"cost-key",
+                        bdi{dir:"ltr","{m.id}"}
+                        if let Some(place)=&m.processing_region{
+                            span{"{region} · " bdi{"{place}"}}
+                        }
+                    }
+                    span{class:"cost-unit","{w.rate}"}
+                    for (n,label) in [w.uncached,w.cached,w.output].into_iter().enumerate(){
+                        span{class:"cost-rate","{label}" bdi{dir:"ltr",{m.rate(n)}}}
+                    }
+                }
+            }
         }
         p{class:"subtext","{w.disclaimer}"}
         if let Some(m)=s.market.current(){
             div{class:"actions",
                 a{class:"link",href:link(r,"docs/chat",&m.id),"{w.view}"}
-                a{class:"link",href:link(r,"console/play",&m.id),"{w.trial}"}
+                a{class:"primary",href:link(r,"console/play",&m.id),"{w.trial}"}
             }
         }
         h2{"{w.rate}"}
@@ -489,7 +510,12 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
           thead{tr{th{"{w.model}"}th{"{w.uncached}"}th{"{w.cached}"}th{"{w.output}"}}}
           tbody{for (i,m) in items.iter().enumerate(){
              tr{class:if s.market.current==i{"active"}else{""},onclick:move |_|{let mut v=st.write();v.market.current=i;v.command();},
-                 td{button{dir:"ltr","aria-pressed":(s.market.current==i).to_string(),"{m.id}"}}
+                 td{
+                     button{dir:"ltr","aria-pressed":(s.market.current==i).to_string(),"{m.id}"}
+                     if let Some(place)=&m.processing_region{
+                         small{"{region} · " bdi{"{place}"}}
+                     }
+                 }
                   for (n,label) in [w.uncached,w.cached,w.output].into_iter().enumerate(){
                       td{span{class:"rate-label","aria-hidden":"true","{label}"}bdi{dir:"ltr",{m.rate(n)}}}
                   }
@@ -501,6 +527,34 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quote_identifies_region_and_rejects_invalid_cached_counts() {
+        #[component]
+        fn Quote() -> Element {
+            let st = use_signal(|| {
+                let mut state = State::default();
+                state.market.offers = Some(vec![Offer {
+                    id: "test/long-model".into(),
+                    processing_region: Some("US".into()),
+                    tiers: vec![[1_198_765_432, 10_000_000, 2_397_530_864]],
+                }]);
+                state.counts = ["1000".into(), "400".into()];
+                state.cached = "1000000001".into();
+                state
+            });
+            let html = page(st, crate::catalog::REGIONS[1], &st.read(), "pricing");
+            html
+        }
+        let html = dioxus_ssr::render_element(rsx! { Quote {} });
+        assert_eq!(html.matches("aria-invalid=\"true\"").count(), 1);
+        assert!(html.contains("1,000,000,000"));
+        assert!(html.contains("—</output>"));
+        assert!(html.contains("处理地区"));
+        assert!(html.contains("US"));
+        assert_eq!(html.matches("$1.198765432").count(), 2);
+        assert_eq!(html.matches("$2.397530864").count(), 2);
+    }
+
     #[test]
     fn explicit_unknown_model_does_not_fall_back_to_a_billable_offer() {
         let mut market = Market {
