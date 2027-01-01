@@ -44,7 +44,7 @@ capture base before home node models pricing
 prepare 8a4485c1f0fef801f0f71869d7f9274103b8a75f
 if build home after "$RUNNER_TEMP/site"; then capture home after home; fi
 checks home "$RUNNER_TEMP/site"
-prepare 46d2b438bea07acf08a37e821dfaf3e8153838f1
+prepare e1c214b83821ab3fc638809312b5fac6100582f3
 if build node after "$RUNNER_TEMP/site"; then capture node after node; fi
 checks node "$RUNNER_TEMP/site"
 prepare 1936c522417d52293d52d2f4ecd211888392a5df

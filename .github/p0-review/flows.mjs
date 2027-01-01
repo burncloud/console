@@ -59,7 +59,7 @@ try{
   ws.send(JSON.stringify({id,method,params}))
  });
  const js=async expression=>{
-  const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  const r=await send('Runtime.evaluate',{expression,userGesture:true,returnByValue:true,awaitPromise:true});
   if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value
  };
  await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
@@ -76,6 +76,22 @@ try{
   await wait(240);return ok
  }
  async function click(sel){await js('document.querySelector('+JSON.stringify(sel)+')?.click()');await wait(230)}
+ async function press(sel,touch){
+  const b=await js("(()=>{let e=document.querySelector("+JSON.stringify(sel)+");if(!e)return null;e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect(),s=getComputedStyle(e);return {x:r.x+r.width/2,y:r.y+r.height/2,hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===e,fg:s.color,bg:s.backgroundColor,h:r.height,w:r.width}})()");
+  console.log('button',sel,JSON.stringify(b));
+  if(!b||!b.hit)return false;
+  const pt={x:b.x,y:b.y};
+  if(touch){await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[pt]});await wait(75);await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
+  else for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...pt});
+  await wait(450);
+  console.log('feedback',await js("JSON.stringify({focus:document.hasFocus(),active:navigator.userActivation.isActive,visible:document.visibilityState,status:document.querySelector('#status')?.innerText,manual:!!document.querySelector('dialog[open]')})"));
+  return true;
+ }
+ async function readPublicCopy(expected){
+  const result=await js("navigator.clipboard.readText().then(t=>t==="+JSON.stringify(expected)+"?'match':t.length?'different':'empty').catch(e=>e.name)");
+  console.log('clipboard-read',result);
+  return result==='match'
+ }
  async function fill(sel,value){await js('(()=>{const e=document.querySelector('+JSON.stringify(sel)+');if(e){e.value='+JSON.stringify(value)+';e.dispatchEvent(new Event("input",{bubbles:true}))}})()');await wait(180)}
  async function sample(name,width,height){
   const img=(await send('Page.captureScreenshot',{format:'jpeg',quality:69,fromSurface:true,clip:{x:0,y:0,width,height,scale:width>500?.57:1}})).data;
@@ -84,6 +100,8 @@ try{
    for(let j=0;j<img.length;j+=5800)console.log('SCREEN',name,j,img.slice(j,j+5800))
   }
  }
+ await send('Page.bringToFront');
+ await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  await send('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
  for(const lang of ['en','zh-cn'])for(const [width,height]of [[1440,900],[390,844],[320,568]]){
   const k=lang+'-'+width+'-',base=lang==='en'?'/':'/zh-cn/';
@@ -107,9 +125,8 @@ try{
    await sample(k+'node',width,height);
    const link=await js("document.querySelector('.node-link code')?.textContent");
    await check(k+'share',link==='https://www.burncloud.com'+base+'node/',link);
-   await click('.node-link button');
-   const stored=await js("navigator.clipboard.readText().catch(()=>null)");
-   await check(k+'copy',!!link&&stored===link);
+   const hit=await press('.node-link button',width<768);
+   await check(k+'copy',!!link&&hit&&await readPublicCopy(link));
    await check(k+'catalog',await go(base+'models/','.model-card'));
    await sample(k+'models',width,height);
    await fill('#search','absent-test-query');
@@ -118,8 +135,8 @@ try{
    await check(k+'reset',await js("document.querySelectorAll('.model-card').length===3"));
    await fill('#search','qwen');
    await check(k+'filter',await js("document.querySelectorAll('.model-card').length===1"));
-   await click('.model-card .model-id button');
-   await check(k+'copy-id',await js("navigator.clipboard.readText().then(s=>s==='qwen-3.5').catch(()=>false)"));
+   const copied=await press('.model-card .model-id button',width<768);
+   await check(k+'copy-id',copied&&await readPublicCopy("qwen-3.5"));
    await click('.card-acts a[href*="pricing"]');
    await check(k+'choose-price',await until("document.querySelector('.pricing-page .selectmodel')?.value==='qwen-3.5'&&location.search==='?model=qwen-3.5'"));
    await sample(k+'pricing',width,height);

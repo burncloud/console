@@ -30,7 +30,7 @@ jobs:
           echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/site" ed2532f5d16a43a583bde56c5e6e543fdacd27d2
           git worktree add --detach "$RUNNER_TEMP/all" ed2532f5d16a43a583bde56c5e6e543fdacd27d2
-          for head in 8a4485c1f0fef801f0f71869d7f9274103b8a75f 46d2b438bea07acf08a37e821dfaf3e8153838f1 1936c522417d52293d52d2f4ecd211888392a5df a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac; do
+          for head in 8a4485c1f0fef801f0f71869d7f9274103b8a75f e1c214b83821ab3fc638809312b5fac6100582f3 1936c522417d52293d52d2f4ecd211888392a5df a0bb6f7afaa1aa87c58129c9ad1ee91aa65a4cac; do
             test "$(git merge-base ed2532f5d16a43a583bde56c5e6e543fdacd27d2 "$head")" = "ed2532f5d16a43a583bde56c5e6e543fdacd27d2"
             git diff --binary ed2532f5d16a43a583bde56c5e6e543fdacd27d2 "$head" | git -C "$RUNNER_TEMP/all" apply --3way
           done
