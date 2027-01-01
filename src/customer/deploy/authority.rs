@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use source::Seeds;
 use sqlx::{postgres::PgRow, PgConnection, PgPool, Row};
 mod journal;
+mod publication;
 pub(crate) mod retirement;
 mod source;
 #[cfg(test)]
@@ -98,6 +99,9 @@ struct Request {
     generation: i64,
     sent_ms: i64,
     nonce: String,
+    local_consent: Option<publication::LocalConsent>,
+    activation_id: Option<String>,
+    verified_receipt_digest: Option<String>,
 }
 fn hash(v: &Value) -> String {
     URL_SAFE_NO_PAD.encode(digest(&SHA256, v.to_string().as_bytes()))
@@ -338,7 +342,7 @@ async fn change(
     }
     let expired = at >= l.until || l.ids.is_empty();
     if !expired {
-        if !matches!(action, "status" | "activate") || (action == "activate" && activated) {
+        if !matches!(action, "status" | "activate") {
             return Err(conflict());
         }
         if !matches!(l.seeds.live(&l.ids).await, Ok(true)) {
@@ -359,21 +363,9 @@ async fn change(
         return issue(db, c, q, l, limit, row.try_get("receive_seconds")?).await;
     }
     if action == "activate" {
-        let changed = sqlx::query(
-            "UPDATE console_receive_assignments SET activated_at=clock_timestamp()
- WHERE task=$1 AND generation=$2 AND revoked_at IS NULL AND activated_at IS NULL
- AND until_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
-        )
-        .bind(q.task)
-        .bind(q.generation)
-        .execute(&mut *c)
-        .await?;
-        if changed.rows_affected() != 1 {
-            return Err(conflict());
-        }
-        l.event(c, q.task, "activate").await?;
+        return publication::decide(c, row, q, l).await;
     }
-    Ok(json!({"status":status(q,"active"),"expires_at_ms":l.until,"publish":action=="activate"}))
+    Ok(json!({"status":status(q,"active"),"expires_at_ms":l.until,"publish":false}))
 }
 
 async fn stop(c: &mut PgConnection, q: &Request, l: &Lease) -> ApiResult {
@@ -439,6 +431,7 @@ pub(crate) async fn dispatch(
         return Err(denied());
     }
     let mut l = Lease::load(&row, &q)?;
+    publication::check(&mut tx, &row, origin, action, &q).await?;
     let prior_ids = l.ids.clone();
     let result = async {
         let mut response = change(db, &mut tx, &row, &q, action, &mut l).await?;

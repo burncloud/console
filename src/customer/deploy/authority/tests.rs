@@ -7,6 +7,7 @@ use axum::{
 use ring::signature::{Ed25519KeyPair, KeyPair};
 mod fixture;
 mod races;
+mod receipts;
 pub(super) use fixture::socket;
 
 async fn call(state: &crate::State, key: &Ed25519KeyPair, action: &str, q: &Value) -> ApiResult {
@@ -22,6 +23,16 @@ fn signed(
     let mut request = q.clone();
     let [a, b] = [(); 2].map(|()| u128::from_be_bytes(crate::session::random().unwrap()));
     request["nonce"] = json!(format!("{a:032x}{b:032x}"));
+    if request.get("local_consent").is_none() {
+        if matches!(action, "authorize" | "renew") {
+            request["local_consent"] = json!("receive_only");
+        } else if action == "activate" {
+            request["local_consent"] = json!("publish_verified");
+            let id = format!("{b:032x}{a:032x}");
+            request["activation_id"] = json!(id);
+            request["verified_receipt_digest"] = json!(receipts::verified(&request, &id));
+        }
+    }
     let bytes = request.to_string().into_bytes();
     let sig = key.sign(&message(&state.origin, action, &bytes));
     (bytes, URL_SAFE_NO_PAD.encode(sig))
@@ -47,7 +58,7 @@ fn key() -> Ed25519KeyPair {
     Ed25519KeyPair::from_seed_unchecked(&crate::session::random::<32>().unwrap()).unwrap()
 }
 
-async fn task(db: &PgPool, k: &Ed25519KeyPair, id: usize) -> Value {
+async fn confirmed(db: &PgPool, k: &Ed25519KeyPair, id: usize) -> i64 {
     let intent = format!("{id:032x}");
     sqlx::query(
         "INSERT INTO console_local_offers VALUES($1,'alice','device-a','Desk','3060',$2,$3,$4,0,6000000000,5000000000,'test license',now()+interval '2 hours',false)",
@@ -88,7 +99,11 @@ async fn task(db: &PgPool, k: &Ed25519KeyPair, id: usize) -> Value {
     let result = confirm(db, "alice", ack.to_string().as_bytes())
         .await
         .unwrap();
-    let task = result["task"].as_str().unwrap().parse::<i64>().unwrap();
+    result["task"].as_str().unwrap().parse::<i64>().unwrap()
+}
+
+async fn task(db: &PgPool, k: &Ed25519KeyPair, id: usize) -> Value {
+    let task = confirmed(db, k, id).await;
     let row = sqlx::query(LOCK).bind(task).fetch_one(db).await.unwrap();
     json!({"task":task,"binding":{"scope":scope(&row).unwrap(),"challenge":format!("{id:064x}")},
  "resources":resources(),"generation":0,"receive_only":true,"nonce":"f".repeat(64),
@@ -122,6 +137,7 @@ async fn device_scope_three_resource_renewal_and_terminal_revoke() {
     let _guard = SOURCE.lock().await;
     let db = state.db.clone();
     let k = key();
+    receipts::register(&db, &k).await;
     let mut q = task(&db, &k, 1).await;
     assert!(call(&state, &key(), "authorize", &q).await.is_err());
     for (field, v) in [
@@ -399,6 +415,7 @@ async fn wall_clock_expiry_hands_off_without_a_connected_receiver() {
     let _guard = SOURCE.lock().await;
     let db = &state.db;
     let device = key();
+    receipts::register(db, &device).await;
     let mut request = task(db, &device, 10).await;
     let reply = call(&state, &device, "authorize", &request).await.unwrap();
     let until = reply["grant"]["expires_at_ms"].as_i64().unwrap();
