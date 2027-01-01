@@ -13,12 +13,14 @@ pub struct Market {
     pub signed: bool,
     pub current: usize,
     favorites: Vec<String>,
+    generation: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Offer {
     pub id: String,
     pub tiers: Vec<[u64; 3]>,
+    pub processing_region: Option<String>,
 }
 #[derive(Deserialize)]
 struct Wire {
@@ -26,6 +28,7 @@ struct Wire {
     input: String,
     cached_input: String,
     output: String,
+    processing_region: Option<String>,
 }
 #[derive(Deserialize)]
 struct Reply {
@@ -34,7 +37,7 @@ struct Reply {
 
 fn parse(body: &str) -> Option<Vec<Offer>> {
     let data = serde_json::from_str::<Reply>(body).ok()?;
-    let mut map = BTreeMap::<String, Vec<[u64; 3]>>::new();
+    let mut map = BTreeMap::<String, Offer>::new();
     for row in data.prices {
         if row.model.is_empty()
             || row.model.len() > 256
@@ -53,17 +56,23 @@ fn parse(body: &str) -> Option<Vec<Offer>> {
         if rates.contains(&0) || rates[1] > rates[0] {
             return None;
         }
-        map.entry(row.model).or_default().push(rates);
+        let item = map.entry(row.model.clone()).or_insert_with(|| Offer {
+            id: row.model,
+            tiers: Vec::new(),
+            processing_region: row.processing_region.clone(),
+        });
+        if item.processing_region != row.processing_region
+            || (item.processing_region.is_some() && !item.tiers.is_empty())
+        {
+            return None;
+        }
+        item.tiers.push(rates);
     }
-    Some(
-        map.into_iter()
-            .map(|(id, mut tiers)| {
-                tiers.sort_unstable();
-                tiers.dedup();
-                Offer { id, tiers }
-            })
-            .collect(),
-    )
+    for item in map.values_mut() {
+        item.tiers.sort_unstable();
+        item.tiers.dedup();
+    }
+    Some(map.into_values().collect())
 }
 
 pub fn query(name: &str) -> Option<String> {
@@ -112,6 +121,7 @@ impl Market {
             self.current = index;
             return true;
         }
+        self.current = self.offers.as_ref().map_or(0, Vec::len);
         false
     }
     fn save_star(&mut self, id: String) {
@@ -135,6 +145,15 @@ impl Market {
     }
 }
 pub fn load(mut st: Signal<State>, path: String) {
+    let requested = query("model").or_else(|| st.peek().market.current().map(|v| v.id.clone()));
+    let generation = {
+        let mut state = st.write();
+        state.market.generation = state.market.generation.wrapping_add(1);
+        if let Some(id) = &requested {
+            state.market.choose(id);
+        }
+        state.market.generation
+    };
     spawn(async move {
         let op = Request {
             id: 0,
@@ -149,6 +168,9 @@ pub fn load(mut st: Signal<State>, path: String) {
         };
         {
             let mut state = st.write();
+            if state.market.generation != generation {
+                return;
+            }
             state.market.error = offers.is_none();
             state.market.offers = offers;
             #[cfg(target_arch = "wasm32")]
@@ -159,20 +181,25 @@ pub fn load(mut st: Signal<State>, path: String) {
             {
                 state.market.favorites = serde_json::from_str(&value).unwrap_or_default();
             }
-            if let Some(id) = query("model") {
+            if let Some(id) = requested {
                 state.market.choose(&id);
             }
             state.command();
         }
         if !path.starts_with("console") {
             if let Ok(features) = crate::live::identity::features().await {
-                st.write().market.signed = features.signed;
+                let mut state = st.write();
+                if state.market.generation == generation {
+                    state.market.signed = features.signed;
+                }
             }
         }
     });
 }
 pub fn status(r: Region, s: &State) -> &'static str {
-    if s.market.error || s.market.current().is_none() {
+    if s.market.offers.as_ref().is_some_and(|v| !v.is_empty()) && s.market.current().is_none() {
+        r.w.missing
+    } else if s.market.error || s.market.current().is_none() {
         r.w.reload
     } else {
         ""
@@ -242,25 +269,30 @@ impl Offer {
     }
 }
 pub(crate) fn tariff(r: Region, m: &Offer) -> Element {
-    rsx! {div{class:"tariff",for (i,name) in [r.w.uncached,r.w.cached,r.w.output].into_iter().enumerate(){
+    rsx! {
+    if let Some(region)=&m.processing_region{
+        p{class:"subtext",{crate::download::text(r,"BurnCloud-hosted inference · Processing region","奔云自建推理 · 处理地区")}" · " bdi{"{region}"}}
+    }
+    div{class:"tariff",for (i,name) in [r.w.uncached,r.w.cached,r.w.output].into_iter().enumerate(){
         span{"{name} " b{dir:"ltr",{m.rate(i)}}}
     }}}
 }
 fn card(mut st: Signal<State>, r: Region, s: &State, m: &Offer) -> Element {
     let w = r.w;
     let known = MODELS.iter().position(|v| v.id == m.id);
+    let detail = known.map_or_else(|| link(r, "models", &m.id), |i| r.href(&MODELS[i].slug()));
     let saved = s.market.favorites.contains(&m.id);
     let id = m.id.clone();
     rsx! {article{class:"model-card",
         div{class:"card-title",
           if let Some(i)=known{{mark(i)}}else{{icon("models","")}}
-          h2{dir:"ltr",if let Some(i)=known{a{href:r.href(&MODELS[i].slug()),title:"{m.id}","{MODELS[i].name}"}}else{"{m.id}"}}
+          h2{dir:"ltr",if let Some(i)=known{a{href:r.href(&MODELS[i].slug()),title:"{m.id}","{MODELS[i].name}"}}else{a{href:detail.clone(),"{m.id}"}}}
           button{class:"fav","aria-label":format!("{} · {}",w.saved,m.id),"aria-pressed":saved.to_string(),onclick:move |_|st.write().market.save_star(id.clone()),if saved{"★"}else{"☆"}}
         }
         if let Some(i)=known{p{{r.description(i)}}}
         {tariff(r,m)}
         div{class:"card-acts",
-            if let Some(i)=known{a{class:"link",href:r.href(&MODELS[i].slug()),"{w.detail}"}}
+            a{class:"link",href:detail,"{w.detail}"}
             a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
             a{class:"outline",href:link(r,"console/play",&m.id),"{w.trial}"}
         }
@@ -307,6 +339,9 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
     if path == "pricing" {
         return pricing(st, r, s, items);
     }
+    if path == "models" && query("model").is_some() {
+        return dynamic_detail(st, r, s.market.current());
+    }
     if let Some(i) = model_page(path) {
         let model = MODELS[i];
         return rsx! {section{class:"page one-model",a{class:"link",href:r.href("models"),"← {w.models}"}
@@ -349,6 +384,23 @@ pub fn page(mut st: Signal<State>, r: Region, s: &State, path: &str) -> Element 
         div{class:"cards",id:"results",if results.is_empty(){p{"{w.empty}"}}for m in results{{card(st,r,s,m)}}}
     }}
 }
+fn dynamic_detail(st: Signal<State>, r: Region, current: Option<&Offer>) -> Element {
+    let w = r.w;
+    rsx! {section{class:"page one-model",
+        a{class:"link",href:r.href("models"),"← {w.models}"}
+        if let Some(m)=current {
+            h1{dir:"ltr",style:"overflow-wrap:anywhere","{m.id}"}
+            div{class:"model-id",code{dir:"ltr","{m.id}"}{crate::ui::copy_button(st,w.copy,w.copied,m.id.clone())}}
+            h2{"{w.price_unit}"}
+            {tariff(r,m)}
+            div{class:"actions",
+                a{class:"primary",href:link(r,"console/play",&m.id),"{w.trial}"}
+                a{class:"link",href:link(r,"pricing",&m.id),"{w.estimate}"}
+                a{class:"link",href:link(r,"docs/chat",&m.id),"{w.view}"}
+            }
+        }else{h1{"{w.missing}"}}
+    }}
+}
 fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Element {
     let w = r.w;
     let input = s.counts.each_ref().map(|v| crate::public::quantity(v));
@@ -380,6 +432,12 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
             div{class:"estimate",small{"{w.estimate} / USD"}output{id:"estimate",dir:"ltr","{output}"}}
         }
         p{class:"subtext","{w.disclaimer}"}
+        if let Some(m)=s.market.current(){
+            div{class:"actions",
+                a{class:"link",href:link(r,"docs/chat",&m.id),"{w.view}"}
+                a{class:"link",href:link(r,"console/play",&m.id),"{w.trial}"}
+            }
+        }
         h2{"{w.rate}"}
         div{class:"price-scroll",table{class:"price-table rates",
           thead{tr{th{"{w.model}"}th{"{w.uncached}"}th{"{w.cached}"}th{"{w.output}"}}}
@@ -398,9 +456,25 @@ fn pricing(mut st: Signal<State>, r: Region, s: &State, items: &[Offer]) -> Elem
 mod tests {
     use super::*;
     #[test]
+    fn explicit_unknown_model_does_not_fall_back_to_a_billable_offer() {
+        let mut market = Market {
+            offers: Some(vec![Offer {
+                id: "external".into(),
+                processing_region: None,
+                tiers: vec![[1, 1, 2]],
+            }]),
+            ..Market::default()
+        };
+        assert!(!market.choose("missing-local"));
+        assert!(market.current().is_none());
+        assert!(market.choose("external"));
+        assert_eq!(market.current().unwrap().id, "external");
+    }
+    #[test]
     fn quote_uses_whole_channel_and_rounds_only_once() {
         let model = Offer {
             id: "example".into(),
+            processing_region: None,
             tiers: vec![[1, 1, 9], [8, 2, 5]],
         };
         assert_eq!(model.estimate([1, 1, 1]), Some("$0.000000001".into()));

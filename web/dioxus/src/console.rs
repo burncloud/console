@@ -81,6 +81,7 @@ pub fn dashboard(mut st: Signal<State>, region: Region, view: &State, p: &str) -
         "console/play" => play(st, region, view),
         "console/profile" => settings(st, region, view),
         "console/keys" => keys(st, region, view),
+        "console/nodes" => crate::deployment::selection(region),
         _ => overview(st, region, view),
     };
     rsx! {section{class:"page",
@@ -93,7 +94,7 @@ pub fn dashboard(mut st: Signal<State>, region: Region, view: &State, p: &str) -
       }
       div{class:"pane",
        nav{class:"side",for (i,(slug,n)) in region.sections().into_iter().enumerate(){
-         a{href:region.href(slug),"aria-current":active(p==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{n}"}
+         a{href:region.href(slug),"aria-current":active(p==slug),{icon(["overview","play","usage","keys","profile","models"][i],"new-only")}"{n}"}
        }}
        div{class:"dash",{body}}
       }

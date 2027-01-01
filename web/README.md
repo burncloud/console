@@ -36,6 +36,18 @@ cargo run --locked --bin burncloud-console-build -- --preview .
 
 后台账号由部署配置管理。停用客户登录和停用 API 密钥是两项独立操作。资金入账需要先核验外部收款凭据，接口本身不收取银行卡款项。渠道密钥和 Router 管理令牌始终保留在服务端。
 
+### 第一版下载和确认
+
+英文下载页为 `/node/`，简体中文为 `/zh-cn/node/`。其他语言保留本地导航，安装说明回退到英文。下载页和安装指南不向模型目录发请求。复制链接只带站点地址和语言路径。
+
+`web/node_release.rs` 的 `release()` 默认解析 `null`。经独立核验发布者签名后，才把记录替换为包含 `version`、`bytes`、`sha256`、`publisher` 的 JSON 对象字符串，重新构建站点和服务。安装包须置于客户站点产物的 `downloads/node/BurnCloud-Node-Setup-版本.exe`。服务启动时验证路径、长度、文件头和摘要。Windows 信任链仍须在发行环节独立验证。没有已审核安装包时页面明示暂不可下载。
+
+浏览器只能申请清单内的本机部署。受信任的库存服务负责生成默认撤销的 `console_local_offers` 记录。服务按当前账户读取，复核绑定、快照、磁盘和过期时间。取消不提交。确认生成唯一任务号，任务保存在 `console_local_tasks`，不代表设备已经接收或完成。网页不传入命令或任意下载地址，不开启分享或收费接单。
+
+### 模型和账单
+
+自建模型需同时配置 Router 的模型授权与客户授权。公开目录显示有有效绑定的自建报价和处理地区。登录后只返回当前客户获准的自建报价。模型广场、详情、价格、试用和 API 示例沿用相同的模型 ID。指定的模型不可用时不会改选其他模型。用量页可按请求号查计量和相应的历史扣费，查询范围始终限定在当前账户。
+
 ### API 地址
 
 - 线上默认地址为 `https://www.burncloud.com/v1`。自部署时将 Rust 服务的 `customer_origin` 设为客户访问的 HTTPS 源，例如 `https://gateway.example.org:9443`。重启服务后，文档首屏、规范网址和站点地图使用该地址，无需重建前端。
@@ -46,7 +58,7 @@ cargo run --locked --bin burncloud-console-build -- --preview .
 
 首次从外部进入 `/` 时，优先使用已保存的手动选择，再按浏览器语言顺序匹配。无匹配语言时使用浏览器时区，最终回退至英文。选择“跟随设备语言”清除语言偏好。明确的语言 URL 和站内跳转保留原页面。语言选择不读取定位权限或查询 IP，地球线路不改变请求路由。
 
-英语使用 `/`，注册为 `/register/`。简体中文和繁體中文使用 `/zh-cn/`、`/zh-tw/`，分别提供独立的注册路径。`src/regions.json` 按选择器顺序定义全部 18 种语言、坐标和文字方向所需语言代码。语言菜单仅列出语言名称，城市只用于地球动画及其辅助说明。阿拉伯语与波斯语使用 RTL。每种语言有 18 个公开页面和 7 个禁止索引的账户页面。兼容 `/zh/`、`/docs/start/` 和旧式 `?lang=zh#/docs/models` 链接。
+英语使用 `/`，注册为 `/register/`。简体中文和繁體中文使用 `/zh-cn/`、`/zh-tw/`，分别提供独立的注册路径。`src/regions.json` 按选择器顺序定义全部 18 种语言、坐标和文字方向所需语言代码。语言菜单仅列出语言名称，城市只用于地球动画及其辅助说明。阿拉伯语与波斯语使用 RTL。每种语言有 23 个公开页面和 8 个禁止索引的账户页面。兼容 `/zh/`、`/docs/start/` 和旧式 `?lang=zh#/docs/models` 链接。
 
 普通网址打开现代版，保留明暗偏好。在页面地址后加 `?theme=amber` 可打开琥珀色终端。已有参数时追加 `&theme=amber`，例如 `/zh-cn/docs/chat/?model=deepseek-v4-pro&theme=amber`。站内导航和语言切换保留主题。绿色屏幕只在当前页面生效。移除主题参数或在首页终端输入 `modern` 即可返回现代版。
 
@@ -64,11 +76,9 @@ cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings -D clippy::
 cargo test --locked
 cargo test --locked --features preview
 node --test preferences.test.cjs
-python3 verify.py
-python3 verify.py --preview
 ```
 
-仓库数据库测试使用隔离的 PostgreSQL。最后两项使用 Python 3 和 lxml，要求先构建相应站点。检查范围包含全部本地化页面、注册入口、内部链接、备用语言链接、SEO 元数据、重定向和两种构建的表单隔离。Node 仅用于测试浏览器偏好匹配。
+仓库数据库测试使用隔离的 PostgreSQL。两种站点构建完成前，Rust 生成器逐页回读规范链接、备用语言、索引策略、下载状态和站点地图。旧版 verify.py 仍使用早期页面数和链接白名单，无法验证新增页面。Node 仅用于测试浏览器偏好匹配。
 
 ---
 

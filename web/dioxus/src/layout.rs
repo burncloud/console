@@ -5,15 +5,37 @@ pub(super) fn styles(section: &str) -> Element {
     rsx! {
         style { dangerous_inner_html: SHELL }
         if matches!(section, "models" | "pricing" | "console") {
-            style { dangerous_inner_html: MARKET }
+            style { "data-section":"market", dangerous_inner_html: MARKET }
         }
         if !matches!(section, "home" | "models" | "pricing") {
-            style { dangerous_inner_html: WORKSPACE }
+            style { "data-section":"workspace", dangerous_inner_html: WORKSPACE }
         }
     }
 }
 
 const SHELL: &str = r"
+.local-plan{overflow-wrap:anywhere;min-width:0;max-width:100%;margin-block:1.25rem;line-height:1.65}
+.local-plan code{white-space:normal;word-break:break-all}
+.local-plan summary,.local-plan a{cursor:pointer;min-height:44px;padding:.5em 0}
+.local-plan .node-release{border:1px solid var(--line);margin:1em 0;padding:1em}
+.local-plan article p{margin-block:.7em}
+
+.node-access,.node-actions,.node-link{display:flex;align-items:center;flex-wrap:wrap;gap:.7em 1.25em;min-width:0}
+.node-access{justify-content:center;padding:1rem;text-align:center;color:var(--soft)}
+.try .node-entry,.node-access a,.node-actions a,.node-link button{display:inline-flex;align-items:center;min-height:44px}
+.try .node-entry{font-size:.9em;justify-self:start;margin-block-start:.4rem}
+.node-page{max-width:60rem;margin-inline:auto;overflow-wrap:anywhere;line-height:1.6}
+.node-page .node-release{border:1px solid var(--line);border-radius:12px;margin:1.3em 0;padding:clamp(1rem,3vw,2rem);background:var(--control)}
+.node-page h2{font-size:1.2em;margin-block:1.2em .5em}
+.node-page .node-release h2{margin-top:0}
+.node-page p{max-width:66ch;margin-block:.5em 1em;color:var(--body)}
+.node-link code,.node-page code{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;user-select:all}
+.node-link{padding:.6em 0;border-block-start:1px solid var(--line);margin-top:1.2em}
+.node-page .node-actions{margin-top:1.2em}
+.node-page .node-actions a{white-space:normal;max-width:100%}
+@media(max-width:1240px){#top .nav .node-nav{display:none}}
+@media(max-width:700px),(pointer:coarse){.node-page .node-setup{display:none!important}.try .node-entry{justify-self:center}}
+
 #body footer.site-links{display:block;height:auto;padding:1rem 1rem max(1rem,env(safe-area-inset-bottom));direction:inherit}
 .site-links nav{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;justify-content:center;font-size:.9rem}
 .site-links a{padding-block:.5rem}

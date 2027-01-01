@@ -95,6 +95,24 @@ fn range(window: UsageWindow, now: UnixMillis, offset: UtcOffset) -> Result<Curs
     Ok((since.0, until.0))
 }
 
+fn encoded_request_id(id: &str) -> Result<String, Fault> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    if !(1..=255).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(Fault::Invalid);
+    }
+    let mut encoded = String::with_capacity(id.len());
+    for byte in id.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 15)]));
+        }
+    }
+    Ok(encoded)
+}
+
 fn credentials(username: &str, password: &str) -> Result<Option<String>, Fault> {
     if !valid_username(username) || !(10..=256).contains(&password.len()) || password.contains('\0')
     {
@@ -106,6 +124,21 @@ fn credentials(username: &str, password: &str) -> Result<Option<String>, Fault> 
 }
 
 impl Client {
+    /// Read only the signed-in customer's device offers and task receipts.
+    ///
+    /// # Errors
+    /// A customer session is required.
+    pub fn deployment_list(&self) -> Result<Request, Fault> {
+        let proof = self.view.session.as_ref().ok_or(Fault::Unauthorized)?;
+        Ok(Request {
+            id: 0,
+            method: "GET",
+            path: "/console/v1/deployments".into(),
+            csrf: Some(proof.csrf.clone()),
+            body: None,
+        })
+    }
+
     /// Build one interactive request for a logged-in customer. Never keep the credential in the view.
     ///
     /// # Errors
@@ -139,6 +172,30 @@ impl Client {
                 json!({"key":key,"model":model,"prompt":prompt,"max_tokens":max_tokens})
                     .to_string(),
             ),
+        })
+    }
+
+    /// Fetch one settled request by its exact ID across all dates.
+    ///
+    /// # Errors
+    /// Reject a concurrent request, missing authentication or malformed ID.
+    pub fn find_request(&mut self, reference: String) -> Result<Request, Fault> {
+        if self.busy() {
+            return Err(Fault::Busy);
+        }
+        let proof = self.view.session.as_ref().ok_or(Fault::Unauthorized)?;
+        let encoded = encoded_request_id(&reference)?;
+        let id = self.sequence.checked_add(1).ok_or(Fault::Invalid)?;
+        self.sequence = id;
+        self.view.plaintext = None;
+        self.view.ledger = super::Ledger::default();
+        self.pending = Some(Pending::FindRequest(reference));
+        Ok(Request {
+            id,
+            method: "GET",
+            path: format!("/console/v1/ledger?kind=charge&limit=1&request_id={encoded}"),
+            csrf: Some(proof.csrf.clone()),
+            body: None,
         })
     }
 

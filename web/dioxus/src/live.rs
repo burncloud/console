@@ -20,9 +20,11 @@ use burncloud_console_web::{
 use dioxus::prelude::*;
 
 #[derive(Default)]
-struct Session {
-    api: Client,
+pub(crate) struct Session {
+    pub(crate) api: Client,
     range: Option<UsageWindow>,
+    request_draft: String,
+    request_filter: Option<String>,
     complete: bool,
     identity: identity::Identity,
     chat: chat::Chat,
@@ -161,7 +163,15 @@ async fn complete(
     Ok(())
 }
 
-fn start_top_up(mut session: Signal<Session>, amount: String) {
+fn start_top_up(session: Signal<Session>, amount: String) {
+    start_direct(session, false, move |api| api.top_up(&amount));
+}
+
+fn start_direct(
+    mut session: Signal<Session>,
+    ledger: bool,
+    begin: impl FnOnce(&mut Client) -> Result<Request, Fault> + 'static,
+) {
     {
         let mut data = session.write();
         if data.waiting {
@@ -171,9 +181,9 @@ fn start_top_up(mut session: Signal<Session>, amount: String) {
         data.error = None;
     }
     spawn(async move {
-        let started = session.write().api.top_up(&amount);
+        let started = begin(&mut session.write().api);
         let result = match started {
-            Ok(op) => complete(session, op, false).await,
+            Ok(op) => complete(session, op, ledger).await,
             Err(fault) => Err(fault),
         };
         let mut data = session.write();
@@ -209,7 +219,9 @@ async fn signed_in() -> bool {
 
 fn enter_console(r: Region) {
     mark_auth("in");
-    if crate::market::query("model").is_some() {
+    if crate::market::query("local").as_deref() == Some("pilot") {
+        replace(r, "console/nodes");
+    } else if crate::market::query("model").is_some() {
         crate::ui::replace_path(&resume(r, "console/play"));
     } else {
         replace(r, "console");
@@ -274,10 +286,16 @@ fn start(
 fn load(mut session: Signal<Session>, r: Region, slug: &str) {
     let mut actions = vec![Action::Session];
     let window = session.peek().window();
-    session.write().complete = false;
+    {
+        let mut state = session.write();
+        state.request_filter = None;
+        state.request_draft.clear();
+        state.complete = false;
+    }
     let offset = usage::zone();
     let now = UnixMillis(now());
     match slug {
+        "console/nodes" => {}
         "console/keys" => actions.push(Action::Keys(0)),
         "console/profile" => actions.push(Action::Preference),
         "console/play" => actions.push(Action::Balance),
@@ -372,8 +390,8 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
             {heading(label.console,"CONTROL ROOM")}
             p{role:"status",if prompt.is_empty(){"{label.description}"}else{"{prompt}"}}
             div{class:"actions",
-             a{class:"primary",href:resume(r,"login"),"{label.login}"}
-             a{class:"outline",href:resume(r,"register"),"{label.register}"}
+             a{class:"primary",href:if route=="console/nodes"{r.with_query("login","local=pilot")}else{resume(r,"login")},"{label.login}"}
+             a{class:"outline",href:if route=="console/nodes"{r.with_query("register","local=pilot")}else{resume(r,"register")},"{label.register}"}
             }
             a{class:"link refresh-view",href:resume(r,&route),"{label.refresh}"}
           }
@@ -381,6 +399,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
         };
     };
     let body = match route.as_str() {
+        "console/nodes" => rsx! {crate::deployment::Devices{key:"{user}",locale,session}},
         "console/keys" => keys(session, r, &state),
         "console/profile" => settings(st, session, r, &state),
         "console/play" => chat::view(session, st, r, &state),
@@ -395,7 +414,7 @@ pub fn Live(locale: usize, route: String, st: Signal<State>) -> Element {
       }
       div{class:"pane",
        nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
-         a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
+         a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile","models"][i],"new-only")}"{name}"}
        }}
        div{class:"dash","data-view":route.clone(),{body}
          {confirmation(session,r,&state)}
@@ -421,6 +440,9 @@ fn notice(error: Option<Fault>, waiting: bool, route: &str, region: Region) -> &
 }
 
 fn resume(r: Region, dest: &str) -> String {
+    if crate::market::query("local").as_deref() == Some("pilot") {
+        return r.with_query(dest, "local=pilot");
+    }
     if let Some(id) = crate::market::query("model") {
         crate::market::link(r, dest, &id)
     } else {
@@ -563,7 +585,10 @@ fn TopUp(session: Signal<Session>, zh: bool) -> Element {
 fn statement(session: Signal<Session>, r: Region, state: &Session, overview: bool) -> Element {
     let label = r.w;
     let api = &state.api;
-    let usage = api.usage(state.window()).filter(|_| state.complete);
+    let filtered = state.request_filter.is_some();
+    let usage = api
+        .usage(state.window())
+        .filter(|_| state.complete && !filtered);
     let values = [
         (label.funds, api.available().map(signed)),
         (label.held, api.held().map(dollars)),
@@ -571,10 +596,12 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
     ];
     rsx! {
       {usage::controls(session,r,state,overview)}
+      if !filtered {
       div{class:"stats",
         for (title,total) in values{
            div{small{"{title}"}b{dir:"ltr",{total.unwrap_or_else(||"—".into())}}}
         }
+      }
       }
       if overview { TopUp { session, zh: r.code.starts_with("zh") } }
       if let Some(u)=usage{
@@ -587,15 +614,25 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         }
       }
       if state.complete{
-      div{class:"table-head",h2{"{label.recent}"}{usage::export(session,r,state)}}
+      div{class:"table-head",h2{
+          if filtered {if r.code.starts_with("zh"){"请求账单"}else{"Request receipt"}}
+          else {"{label.recent}"}
+        }{usage::export(session,r,state)}
+      }
+      if let Some(id)=&state.request_filter {
+          if api.ledger().is_empty() {
+              p{role:"status",style:"overflow-wrap:anywhere",
+                if r.code.starts_with("zh"){"未找到此请求的已结算扣费记录。"}else{"No settled charge found for this request. "}
+                bdi{dir:"ltr","{id}"}
+              }
+          }
+      }
       div{class:"records",
         for item in api.ledger(){
-          details{
+          details{open:filtered,
             summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
             code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
-            if let Some(cache)=item.cached_input_tokens{p{"{label.cached} · {cache}"}}
-            if let Some(input)=item.input_tokens{p{"{label.uncached} · {input}"}}
-            if let Some(output)=item.output_tokens{p{"{label.output} · {output}"}}
+            {usage::breakdown(r,item)}
           }
         }
       }
@@ -748,7 +785,7 @@ fn console_shell(r: Region, route: &str) -> Element {
         }
         div{class:"pane",
           nav{class:"side",for (i,(slug,name)) in r.sections().into_iter().enumerate(){
-            a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile"][i],"new-only")}"{name}"}
+            a{href:r.href(slug),"aria-current":active(route==slug),{icon(["overview","play","usage","keys","profile","models"][i],"new-only")}"{name}"}
           }}
           div{class:"dash","data-view":route.to_string(),id:"dash",
             if route=="console/keys" {

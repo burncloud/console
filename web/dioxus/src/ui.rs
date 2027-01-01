@@ -94,7 +94,9 @@ fn browser() -> Element {
     if route() == "ops" && !cfg!(feature = "preview") {
         return rsx! {crate::operator::Desk{locale: locale()}};
     }
-    rsx! {crate::screen::App{locale: locale(), route: route()}}
+    let page = route();
+    let selection = crate::market::query("model").unwrap_or_default();
+    rsx! {crate::screen::App{key:"{selection}",locale: locale(), route: page}}
 }
 pub fn amber() -> bool {
     crate::market::query("theme").as_deref() == Some("amber")
