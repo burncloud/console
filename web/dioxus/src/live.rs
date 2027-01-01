@@ -747,7 +747,7 @@ const PROFILE: &str = r"
 .profile-settings .subtext{line-height:1.6;max-width:65ch;color:var(--body);margin:.65rem 0 0}
 .profile-settings .preferences button{min-width:0;line-height:1.45;white-space:normal;align-content:start}
 .profile-settings .preferences .choice-title{display:flex;flex-wrap:wrap;gap:.25rem .6rem;align-items:center}
-.profile-settings .preferences button[aria-pressed=true]{border-color:var(--hi);color:var(--hi)}
+.profile-settings .preferences button[aria-pressed = true]{border-color:var(--hi);color:var(--hi)}
 .profile-settings .preferences button small{color:var(--body);font-size:.92rem}
 .profile-settings+.prompt{padding:1rem;max-width:56rem}
 .profile-settings+.prompt h2{font-size:1.125rem}
