@@ -624,31 +624,33 @@ fn statement(session: Signal<Session>, r: Region, state: &Session, overview: boo
         }
       }
       if state.complete{
-      div{class:"table-head",h2{
+      if !overview && !filtered {
+          p { class:"ledger-help",
+              if r.code.starts_with("zh") { "冻结金额暂不可用，不计入已结算扣费。仅凭冻结金额无法判断单笔请求的结算状态。" }
+              else { "On-hold funds are unavailable and excluded from settled charges. A hold alone cannot confirm a specific request." }
+          }
+      }
+      div{class:"table-head ledger-title",h2{
           if filtered {if r.code.starts_with("zh"){"请求账单"}else{"Request receipt"}}
           else {"{label.recent}"}
         }{usage::export(session,r,state)}
       }
-      if let Some(id)=&state.request_filter {
-          if api.ledger().is_empty() {
-              p{role:"status",style:"overflow-wrap:anywhere",
-                if r.code.starts_with("zh"){"未找到此请求的已结算扣费记录。"}else{"No settled charge found for this request. "}
-                bdi{dir:"ltr","{id}"}
+      if overview {
+          div{class:"records",
+            for item in api.ledger(){
+              details{open:filtered,
+                summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
+                code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
+                {usage::breakdown(r,item)}
               }
+            }
           }
+      } else {
+          {usage::records(r,state)}
       }
-      div{class:"records",
-        for item in api.ledger(){
-          details{open:filtered,
-            summary{bdi{"{item.kind} · "{item.model.as_deref().unwrap_or("—")}} bdi{{dollars(item.amount)}}}
-            code{dir:"ltr",style:"overflow-wrap:anywhere",{usage::timestamp(item.at)}" · {item.reference}"}
-            {usage::breakdown(r,item)}
-          }
-        }
-      }
-      div{class:"actions",dir:"ltr",
-        if api.has_prev(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::PrevLedger],None),"←"}}
-        if api.has_next(){button{class:"outline",disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::NextLedger],None),"→"}}
+      div{class:"actions ledger-pages",dir:"ltr",
+        if api.has_prev(){button{class:"outline","aria-label":if r.code.starts_with("zh"){"上一页"}else{"Previous page"},disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::PrevLedger],None),"←"}}
+        if api.has_next(){button{class:"outline","aria-label":if r.code.starts_with("zh"){"下一页"}else{"Next page"},disabled:state.waiting,onclick:move |_|start(session,r,vec![Action::NextLedger],None),"→"}}
       }
       }
       if overview{
