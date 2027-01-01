@@ -23,6 +23,9 @@ build() {
 capture() {
   local name="$1" stage="$2"
   shift 2
+  if [ "$stage" != before ]; then
+    node "$review/seo.cjs" "$RUNNER_TEMP/view-base" "$RUNNER_TEMP/view-$name" | tee "$report/$name-seo.log" || result=1
+  fi
   node "$review/screens.mjs" "$RUNNER_TEMP/view-$name" "$stage" "$@" || result=1
 }
 checks() {
