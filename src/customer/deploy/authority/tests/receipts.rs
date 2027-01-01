@@ -181,12 +181,30 @@ async fn retry_is_one_live_decision_bound_to_the_complete_receipt() {
     expiring["generation"] = json!(1);
     let last = prepared(&expiring, &"3".repeat(64));
     call(&state, &device, "activate", &last).await.unwrap();
+    let task = expiring["task"].as_i64().unwrap();
     sqlx::query("UPDATE console_receive_assignments SET until_ms=1 WHERE task=$1")
-        .bind(expiring["task"].as_i64().unwrap())
+        .bind(task)
         .execute(db)
         .await
         .unwrap();
     assert!(call(&second, &device, "activate", &last).await.is_err());
+    retire_after_unlock(db, task).await;
+}
+
+async fn retire_after_unlock(db: &PgPool, task: i64) {
+    let mut locked = db.begin().await.unwrap();
+    let pending: i32 = sqlx::query_scalar(
+        "SELECT cardinality(ids) FROM console_receive_assignments
+         WHERE task=$1 AND until_ms=1 FOR UPDATE",
+    )
+    .bind(task)
+    .fetch_one(&mut *locked)
+    .await
+    .unwrap();
+    assert_eq!(pending, 3);
+    assert!(!retirement::step(db).await.unwrap());
+    assert_eq!(fixture::count(), 3);
+    locked.commit().await.unwrap();
     assert!(retirement::step(db).await.unwrap());
     assert_eq!(fixture::count(), 0);
 }
