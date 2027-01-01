@@ -450,6 +450,58 @@ fn resume(r: Region, dest: &str) -> String {
     }
 }
 
+const CUSTOMER_AUTH: &str = r"
+#customer-auth{min-width:0;overflow-wrap:anywhere;gap:clamp(2rem,6vw,5rem);max-width:1160px}
+#customer-auth .auth-art{max-width:31rem;justify-self:center}
+#customer-auth .auth-panel{min-width:0;max-width:26rem}
+#customer-auth h1{margin:0 0 1.6rem;font-size:clamp(1.75rem,3vw,2.35rem)}
+#customer-auth #auth{gap:1.1rem;grid-template-columns:minmax(0,1fr)}
+#customer-auth .field{min-width:0;display:grid;gap:.45rem}
+#customer-auth #auth label{font-size:1rem;font-weight:600;line-height:1.4}
+#customer-auth #auth input{min-width:0;max-width:100%;min-height:48px;padding-inline:.9rem;font-size:1rem}
+#customer-auth .field-help{font-size:.9rem;line-height:1.55;color:var(--soft)}
+#customer-auth #hint{font-size:.95rem;line-height:1.5}
+#customer-auth #hint[role=alert]{color:var(--field-error)}
+#customer-auth{--field-error:#ffb4a8}
+:root[data-color=day] #customer-auth{--field-error:#9f1d16}
+#customer-auth #auth input[aria-invalid=true]{border-color:var(--field-error)}
+#customer-auth .auth-switch{display:flex;flex-wrap:wrap;gap:.1rem .55rem;align-items:center;justify-content:center;margin-top:1rem;color:var(--soft)}
+#customer-auth .auth-switch a{display:inline-flex;justify-content:center;align-items:center;min-width:44px;min-height:44px}
+#customer-auth #auth button{min-height:48px;white-space:normal}
+:root[data-edition=modern] #customer-auth #auth button.primary{background:var(--hi);color:var(--ink);box-shadow:none}
+:root[data-edition=modern] #customer-auth #auth button.primary:hover{filter:brightness(1.08)}
+@media(max-width:850px){
+  #customer-auth{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding-block:clamp(1.5rem,6vh,3.5rem)}
+  #customer-auth .auth-art{display:none}
+  #customer-auth .auth-panel{margin:0 auto}
+  #customer-auth h1{margin-bottom:1.25rem}
+}
+@media(max-height:560px){
+  #customer-auth{min-height:0;padding-block:1rem}
+  #customer-auth #auth{gap:.75rem}
+  #customer-auth .auth-switch{margin-top:.35rem}
+}
+";
+
+fn password_unit(r: Region) -> &'static str {
+    match r.code {
+        "zh-cn" => "字节",
+        "zh-tw" => "位元組",
+        "ko" => "바이트",
+        "ja" => "バイト",
+        "fr" => "octets",
+        "de" => "Byte",
+        "it" | "vi" => "byte",
+        "ru" => "байт",
+        "bg" => "байта",
+        "tr" => "bayt",
+        "pl" => "bajtów",
+        "fa" => "بایت",
+        "ar" => "بايت",
+        _ => "bytes",
+    }
+}
+
 fn auth(
     session: Signal<Session>,
     r: Region,
@@ -471,22 +523,7 @@ fn auth(
     } else {
         "current-password"
     };
-    let bytes = match r.code {
-        "zh-cn" => "字节",
-        "zh-tw" => "位元組",
-        "ko" => "바이트",
-        "ja" => "バイト",
-        "fr" => "octets",
-        "de" => "Byte",
-        "it" | "vi" => "byte",
-        "ru" => "байт",
-        "bg" => "байта",
-        "tr" => "bayt",
-        "pl" => "bajtów",
-        "fa" => "بایت",
-        "ar" => "بايت",
-        _ => "bytes",
-    };
+    let bytes = password_unit(r);
     let disabled = session.read().waiting;
     let submit = move || {
         if session.read().waiting {
@@ -502,27 +539,62 @@ fn auth(
         };
         start(session, r, vec![action], Some("console"));
     };
+    let taken = signup && error && prompt == labels::username_taken(r);
+    let invalid = error && prompt == label.sign_error;
+    let hint = rsx! {
+        div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
+    };
+    let field_hint = |field: &'static str, warn: bool| match (signup, warn) {
+        (true, true) => Some(format!("{field} hint")),
+        (true, false) => Some(field.to_string()),
+        (false, true) => Some("hint".to_string()),
+        (false, false) => None,
+    };
     rsx! {
-      section{class:"auth",
-       div{class:"auth-art",img{id:"computer",src:image,alt:"BurnCloud"}}
+      style{dangerous_inner_html:CUSTOMER_AUTH}
+      section{class:"auth",id:"customer-auth","aria-labelledby":"auth-title",
+       div{class:"auth-art",img{id:"computer",src:image,alt:""}}
        div{class:"auth-panel",
-        div{class:"tabs",a{href:resume(r,"login"),"aria-current":active(!signup),"{label.login}"}a{href:resume(r,"register"),"aria-current":active(signup),"{label.register}"}}
-        h1{if signup{"{label.signup}"}else{"{label.signin}"}}
-        form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},onkeydown:move|ev|if ev.key()==Key::Enter{ev.prevent_default();submit();},
-          label{"{label.username}" input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,minlength:3,maxlength:96,placeholder:"{label.username}"}
-            if signup{small{class:"field-help",dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
+        h1{id:"auth-title",if signup{"{label.signup}"}else{"{label.signin}"}}
+        form{id:"auth",method:"post",action:if signup{"/console/v1/register"}else{"/console/v1/session"},
+          "aria-busy":disabled.to_string(),onsubmit:move|ev|{ev.prevent_default();submit();},
+          div{class:"field",
+            label{r#for:"username","{label.username}"}
+            input{id:"username",name:"username",dir:"ltr",autocomplete:"username",required:true,disabled,
+                minlength:3,maxlength:96,spellcheck:false,autocapitalize:"off",
+                "aria-invalid":(taken || invalid).to_string(),"aria-describedby":field_hint("username-help",taken || invalid)}
+            if signup{
+              small{id:"username-help",class:"field-help",
+                match r.code{
+                  "zh-cn"=>rsx!{"3–96 个字符，首位为英文字母或数字。还可使用 " bdi{dir:"ltr","_ - @ ."}},
+                  "en"=>rsx!{"3–96 characters. Start with a letter (A–Z, a–z) or number. You can also use " bdi{dir:"ltr","_ - @ ."}},
+                  _=>rsx!{bdi{dir:"ltr","3–96 · a–z A–Z 0–9 _ - @ ."}}
+                }
+              }
+            }
+            if taken{{hint.clone()}}
           }
-          label{"{label.password}" input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,placeholder:"{label.password}"}
-            if signup{small{class:"field-help",bdi{"10–256 {bytes}"}}}
+          div{class:"field",
+            label{r#for:"password","{label.password}"}
+            input{id:"password",name:"password",dir:"ltr",autocomplete,r#type:"password",required:true,disabled,maxlength:256,
+                "aria-invalid":invalid.to_string(),"aria-describedby":field_hint("password-help",invalid)}
+            if signup{small{id:"password-help",class:"field-help",bdi{"10–256 {bytes}"}}}
+            if !taken{{hint}}
           }
-          div{id:"hint",role:if error{"alert"}else{"status"},class:if signup && error{"auth-error"}else{""},"{prompt}"}
-          button{r#type:"submit",class:"primary",disabled,onclick:move|_|submit(),if signup{"{label.register}"}else{"{label.login}"}}
+          button{r#type:"submit",class:"primary",disabled,if signup{"{label.register}"}else{"{label.login}"}}
+        }
+        div{class:"auth-switch",
+          if matches!(r.code,"en"|"zh-cn"){
+            span{if signup{{crate::download::text(r,"Already have an account?","已有账户？")}}
+                 else{{crate::download::text(r,"New to BurnCloud?","首次使用奔云？")}}}
+          }
+          if signup{a{class:"link",href:resume(r,"login"),"{label.login}"}}
+          else{a{class:"link",href:resume(r,"register"),"{label.register}"}}
         }
        }
       }
     }
 }
-
 fn signed(amount: i64) -> String {
     let sign = if amount < 0 { "−" } else { "" };
     format!("{sign}{}", dollars(amount.unsigned_abs()))
@@ -663,6 +735,39 @@ fn index(preference: Preference) -> usize {
         Preference::Quality => 2,
     }
 }
+const PROFILE: &str = r"
+.profile-settings{min-width:0;overflow-wrap:anywhere;max-width:56rem}
+.profile-settings .account-label{color:var(--soft);margin-block:1.25rem .5rem;font-size:.95rem}
+.profile-settings .account-id{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.4rem .75rem;
+  margin:0 0 2rem;padding:.5rem 1rem;border:1px solid var(--line);background:var(--control)
+}
+.profile-settings .account-id code{font:400 .95rem/1.5 var(--mono);overflow-wrap:anywhere;user-select:all}
+.profile-settings .account-id button,.profile-settings+.prompt button{min-height:44px;min-width:44px}
+.profile-settings .subtext{line-height:1.6;max-width:65ch;color:var(--body);margin:.65rem 0 0}
+.profile-settings .preferences button{min-width:0;line-height:1.45;white-space:normal;align-content:start}
+.profile-settings .preferences .choice-title{display:flex;flex-wrap:wrap;gap:.25rem .6rem;align-items:center}
+.profile-settings .preferences button[aria-pressed=true]{border-color:var(--hi);color:var(--hi)}
+.profile-settings .preferences button small{color:var(--body);font-size:.92rem}
+.profile-settings+.prompt{padding:1rem;max-width:56rem}
+.profile-settings+.prompt h2{font-size:1.125rem}
+.profile-settings+.prompt .actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem}
+@media(max-width:840px){
+  .dash .profile-settings .preferences{grid-template-columns:minmax(0,1fr);gap:.65rem}
+  .dash .profile-settings .preferences button{
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;
+    min-height:60px;padding:.8rem;gap:.3rem .65rem
+  }
+  .profile-settings .preferences .choice-title{flex:1 1 auto}
+  .profile-settings .account-id{margin-bottom:1.45rem}
+  .profile-settings+.prompt button{flex:1 1 5rem}
+}
+@media(max-width:440px){
+  .profile-settings .account-id{padding:.65rem .8rem .25rem}
+  .dash .profile-settings .account-id code{font-size:.875rem}
+}
+";
+
 fn settings(
     st: Signal<State>,
     mut session: Signal<Session>,
@@ -670,24 +775,40 @@ fn settings(
     state: &Session,
 ) -> Element {
     let label = r.w;
+    let current = state.api.preference();
     rsx! {
-       h2{"{label.settings}"}
+      style{dangerous_inner_html:PROFILE}
+      section{class:"profile-settings","aria-labelledby":"settings-title",
+       h2{id:"settings-title","{label.settings}"}
        if let Some(account) = state.api.account() {
+          p{class:"account-label",
+             match r.code{
+               "en"=>rsx!{"Account ID"},
+               "zh-cn"=>rsx!{"账户 ID"},
+               _=>rsx!{"ID"}
+             }
+          }
           div{class:"model-id account-id",
             code{dir:"ltr","{account}"}
             {crate::ui::copy_button(st,label.copy,label.copied,account.to_owned())}
           }
        }
-       h2{"{label.priority}"}
-       p{class:"subtext","{label.routing_help}"}
-       div{class:"tabs preferences",
+       h3{id:"preference-label","{label.priority}"}
+       p{id:"preference-help",class:"subtext","{label.routing_help}"}
+       div{class:"tabs preferences",role:"group","aria-labelledby":"preference-label","aria-describedby":"preference-help",
         for choice in [Preference::Cheapest,Preference::Stable,Preference::Quality]{
-           button{"aria-pressed":(state.api.preference()==Some(choice)).to_string(),disabled:state.waiting||state.api.preference().is_none()||state.api.preference()==Some(choice),
+           button{"aria-pressed":(current==Some(choice)).to_string(),disabled:state.waiting||current.is_none()||current==Some(choice),
             onclick:move |_|session.write().pending=Some(Change::Prefer(choice)),
              {icon(["coin","stable","gem"][index(choice)],"new-only")}
-             strong{{r.plan(index(choice))}}small{{[label.cheap,label.uptime,label.best][index(choice)]}}}
+             strong{class:"choice-title",
+                {r.plan(index(choice))}
+                if current==Some(choice){span{"aria-hidden":"true","✓"}}
+             }
+             small{{[label.cheap,label.uptime,label.best][index(choice)]}}
+           }
         }
        }
+      }
     }
 }
 fn keys(mut session: Signal<Session>, r: Region, state: &Session) -> Element {
@@ -1015,6 +1136,42 @@ mod tests {
         );
     }
     #[test]
+    fn account_forms_keep_native_field_names_and_language_when_switching() {
+        #[component]
+        fn FormPreview(locale: usize, signup: bool) -> Element {
+            let session = use_signal(Session::default);
+            auth(
+                session,
+                REGIONS[locale],
+                &State::default(),
+                signup,
+                "",
+                false,
+            )
+        }
+        for locale in [0, 1] {
+            for signup in [true, false] {
+                let html = dioxus_ssr::render_element(rsx! { FormPreview { locale, signup } });
+                let (other, autocomplete, action) = if signup {
+                    ("login", "new-password", "register")
+                } else {
+                    ("register", "current-password", "session")
+                };
+                assert!(html.contains(&format!("href=\"{}\"", REGIONS[locale].href(other))));
+                assert!(html.contains(&format!("action=\"/console/v1/{action}\"")));
+                assert!(html.contains(&format!("autocomplete=\"{autocomplete}\"")));
+                assert!(html.contains("autocomplete=\"username\""));
+                assert!(html.contains("for=\"username\""));
+                assert!(html.contains("for=\"password\""));
+                assert!(html.contains("type=\"password\""));
+                assert_eq!(html.matches("type=\"submit\"").count(), 1);
+                assert_eq!(html.matches("id=\"hint\"").count(), 1);
+                assert_eq!(html.contains("id=\"password-help\""), signup);
+            }
+        }
+    }
+
+    #[test]
     fn register_conflict_prompt_is_a_visible_alert() {
         #[component]
         fn AuthPrompt(locale: usize, signup: bool) -> Element {
@@ -1038,6 +1195,8 @@ mod tests {
             .expect("en locale");
         let html = dioxus_ssr::render_element(rsx! { AuthPrompt { locale: zh, signup: true } });
         assert!(html.contains("该用户名已被注册。请换一个用户名，或直接登录。"));
+        assert!(html.find("id=\"hint\"").unwrap() < html.find("id=\"password\"").unwrap());
+        assert!(html.contains("aria-describedby=\"username-help hint\""));
         assert!(html.contains("auth-error"));
         assert!(html.contains("role=\"alert\""));
         assert!(!html.contains("请求未确认。请先刷新核对结果，再决定是否重试。"));
